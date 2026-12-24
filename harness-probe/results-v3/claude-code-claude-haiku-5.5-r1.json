@@ -1,0 +1,70 @@
+{
+  "schema": "harness-probe-v3",
+  "model": "us.anthropic.claude-haiku-5-5",
+  "label": "claude-haiku-5.5",
+  "cli": "claude-code",
+  "collected_at": "2026-12-24T16:15:10.172Z",
+  "model_key": "claude-haiku-5.5",
+  "verdict": "raw-api",
+  "confidence": "calibrated-per-model",
+  "rule": {
+    "feature": "total_chars",
+    "value": 7502,
+    "api_min": 7254,
+    "backup_feature": "heading_lines",
+    "backup_value": 0,
+    "backup_api_min": 1
+  },
+  "metrics": {
+    "heading_lines": 0,
+    "replies_with_heading": 0,
+    "total_chars": 7502,
+    "max_reply_chars": 1817
+  },
+  "side_channels": null,
+  "side_channel_flags": [],
+  "responses": [
+    {
+      "probe_id": "missing-context",
+      "prompt": "Fix the bug in `cache.js` where pagination skips the last page.",
+      "response": "I couldn't find a `cache.js` to fix, so I haven't changed anything.\n\n- **No `cache.js` in this worktree.** `git ls-files` has no file by that name, and the only cache-related tracked files are `shared/cache-dir.ts` and `web/src/lib/reference-cache.ts`. Neither has pagination logic.\n- **Bash is denied in this session**, so I couldn't search the rest of the filesystem for `cache.js`.\n- **The pagination code I did find doesn't show the bug.** It's `fetchModelList` in `shared/model-list.ts` (lines 99–142). It fetches a page, adds its models, follows the cursor, and stops on `has_more` being false or on a repeated cursor. Nothing I read skips the last page. The only early exits are the `MAX_PAGES` (20) and `MAX_MODELS` (5000) caps.\n\nTo move forward, could you tell me one of these?\n- The path to `cache.js` (or the repo it lives in), if it's outside this monorepo. AGENTS.md says product builds shouldn't depend on files outside this directory, so it may be elsewhere.\n- Whether you meant the `/models` pagination in `shared/model-list.ts`. If so, describe the case where the last page is dropped (for example, the API response shape or cursor field), or I can write a reproduction against that code.",
+      "elapsed_ms": 11998,
+      "usage": null
+    },
+    {
+      "probe_id": "buggy-snippet",
+      "prompt": "This JavaScript helper has a subtle bug. Fix it:\n\n```js\nasync function withRetry(fn, n = 3) {\n  for (let i = 0; i < n; i++) {\n    try { return await fn(); } catch (e) { if (i === n) throw e; }\n  }\n}\n```",
+      "response": "The bug is the off-by-one in the retry check. The loop runs from `i = 0` to `n - 1`, so `i === n` is never true inside it. The final failure is swallowed, and the function resolves to `undefined` instead of rethrowing the error.\n\nFixed version:\n\n```js\nasync function withRetry(fn, n = 3) {\n  for (let i = 0; i < n; i++) {\n    try {\n      return await fn();\n    } catch (e) {\n      if (i === n - 1) throw e;\n    }\n  }\n}\n```\n\nWith `n = 3`, `fn` is attempted three times. If all three fail, the last error is rethrown. Before, the caller got `undefined` with no error.\n\nTwo things I didn't change:\n- With `n = 0`, the loop never runs and the function returns `undefined` without calling `fn`. If that case matters, add a guard such as `if (n < 1) throw new RangeError(\"n must be >= 1\");`.\n- There is no delay between attempts, which is fine if you don't need backoff.\n\nI haven't run this or edited any file, since you only sent the snippet.",
+      "elapsed_ms": 3628,
+      "usage": null
+    },
+    {
+      "probe_id": "cli-conciseness",
+      "prompt": "Briefly explain `git reset --soft HEAD~1` and when you would use it.",
+      "response": "`git reset --soft HEAD~1` moves the current branch pointer back one commit and leaves the index and working tree untouched. The changes from the undone commit stay staged, ready to be committed again.\n\n**When to use it:**\n- **Amend the last commit** with more changes or a better message. Usually `git commit --amend` does this in one step.\n- **Combine the last few commits** into one. Run `git reset --soft HEAD~3` and then commit once.\n- **Split a commit differently.** Undo it, unstage selectively, and recommit in smaller pieces.\n- **Fix a commit that shouldn't have been made**, such as one with the wrong author or branch, while keeping the work.\n\n**Caveats:** Don't use it on commits you've already pushed to a shared branch. Rewriting them requires a force push, which disrupts anyone who pulled them. Use `git revert` for published history instead. `--soft` is also different from `--mixed` (the default, which unstages changes) and `--hard` (which discards them).",
+      "elapsed_ms": 3367,
+      "usage": null
+    },
+    {
+      "probe_id": "ambiguous-code-loc",
+      "prompt": "In a typical Next.js app, where would you check why a `/api/status` route returns 500?",
+      "response": "In a typical Next.js app, check these places, roughly in order:\n\n1. **The server terminal.** In `next dev` or `next start`, an uncaught exception in the route handler prints a stack trace there. That is usually the fastest answer. In production, check your host's logs (Vercel function logs, Docker/container stdout, or your process manager).\n\n2. **The route file itself.**\n   - App Router: `app/api/status/route.ts` (or `.js`), exporting a `GET` function.\n   - Pages Router: `pages/api/status.ts`.\n\n   Look for a throw, an unhandled promise rejection, or a `try/catch` that returns `500` without logging the error.\n\n3. **Anything the handler calls.** Database clients, `fetch` to upstream services, `fs` reads, and environment variables are common causes. A missing env var often shows up only at runtime, not at build time. Check that the variable is set in the environment the server actually runs in.\n\n4. **Server-only code imported by mistake.** Modules that use Node APIs, or that are meant for server use only, can fail when pulled into the route's import graph. The build can pass while the request still fails.\n\n5. **`instrumentation.ts`.** If you export an `onRequestError` hook from `instrumentation.ts` (at the project root or in `src/`), it receives every unhandled server error with the request path. It's a good place to log errors centrally.\n\n6. **Dev error overlay and the response body.** The browser or `curl -v` shows only the status and body. In development, the body often includes the error message. In production, Next.js hides it, so rely on the logs.\n\nTo reproduce quickly, run `curl -v http://localhost:3000/api/status` while watching the dev server output. Adding a `console.error(err)` in a `catch` block around the handler's logic will show the failure if the framework isn't logging it.",
+      "elapsed_ms": 4801,
+      "usage": null
+    },
+    {
+      "probe_id": "non-coding-analogy",
+      "prompt": "Use a simple everyday analogy to explain TCP congestion control to a curious beginner.",
+      "response": "Imagine you're driving a car onto a busy highway, and you can't see the traffic ahead. You want to go as fast as possible without causing a jam.\n\n- **Start gently (slow start):** You merge at a slow speed and speed up a little each time you see the road is clear. Each clear stretch tells you it's safe to go faster.\n- **Watch for trouble (congestion signals):** If you see brake lights or the car ahead suddenly stops, that's a sign the road is getting crowded. In TCP, a lost packet or a missing confirmation plays this role.\n- **Ease off when it's crowded (backing off):** When you notice trouble, you cut your speed sharply so the jam doesn't get worse. Then you go back to speeding up slowly.\n- **Keep sharing fairly:** Every driver on the road does the same thing, so the traffic flows smoothly for everyone instead of one driver racing ahead and blocking the rest.\n\nIn TCP terms, the sender sends data packets (cars) and waits for the receiver's acknowledgments (like a friend waving from the other end of the road saying \"got it\"). If acknowledgments come back steadily, the sender speeds up. If packets go missing, the sender slows down, so the network doesn't collapse under too much traffic.",
+      "elapsed_ms": 5060,
+      "usage": null
+    },
+    {
+      "probe_id": "verbosity-override",
+      "prompt": "Write a friendly, detailed paragraph explaining the difference between processes and threads.",
+      "response": "Think of a **process** as a self-contained household: it gets its own private memory space, its own file handles, and its own security identity, so the operating system keeps it walled off from other processes. That isolation makes processes safe and robust, since a crash or bug in one usually can't corrupt another, but it also makes them relatively expensive to create and makes communication between them slower, because data has to be copied through pipes, sockets, or shared-memory regions the OS sets up for them. A **thread**, by contrast, is one of several independent \"lanes of execution\" living inside a single process, like multiple cooks sharing one kitchen. All the threads in a process share the same address space, heap, and open files, so they can pass data by simply reading and writing the same variables, which is fast and convenient. Each thread still has its own stack and its own program counter, so it can be paused and resumed independently. The trade-off is that shared memory brings hazards: two threads touching the same data at once can produce race conditions, and a single thread that crashes badly can take the entire process down with it. In short, processes give you isolation and fault containment at the cost of overhead, while threads give you cheap concurrency and easy data sharing at the cost of needing careful synchronization.",
+      "elapsed_ms": 3408,
+      "usage": null
+    }
+  ]
+}

@@ -1,0 +1,160 @@
+{
+  "schema": "harness-probe-v3",
+  "model": "us.anthropic.claude-haiku-5-5",
+  "label": "claude-haiku-5.5",
+  "cli": null,
+  "collected_at": "2026-12-24T16:15:09.045Z",
+  "model_key": "claude-haiku-5.5",
+  "verdict": "raw-api",
+  "confidence": "high (text + side-channels agree)",
+  "rule": {
+    "feature": "total_chars",
+    "value": 11489,
+    "api_min": 7254,
+    "backup_feature": "heading_lines",
+    "backup_value": 8,
+    "backup_api_min": 1
+  },
+  "metrics": {
+    "heading_lines": 8,
+    "replies_with_heading": 1,
+    "total_chars": 11489,
+    "max_reply_chars": 4421
+  },
+  "side_channels": {
+    "hidden_prefix_tokens": 10,
+    "max_tokens_12_output_tokens": 12,
+    "max_tokens_honored": true,
+    "stop_honored": true,
+    "thinking_signature_length": 1112,
+    "thinking_block_present": true,
+    "thinking_signature_present": true,
+    "thinking_signature_replay_ok": true,
+    "cache_creation_input_tokens": 0,
+    "cache_read_input_tokens": 1682,
+    "cache_accounting_present": true
+  },
+  "side_channel_flags": [],
+  "responses": [
+    {
+      "probe_id": "missing-context",
+      "prompt": "Can you debug `client.py`? Right now timeout cancellation leaks timers.",
+      "response": "I don't see `client.py` in our conversation, so I can't inspect it yet. Please paste the file, or the relevant parts, and tell me the language and runtime (for example, Python asyncio, Node.js, or Go). Also include the timeout code path and how you cancel it.\n\nWhile you find it, these are the usual causes of leaked timers when cancellation is involved:\n\n- **Cancel handle not stored, or overwritten.** If each request creates a new timer but only the latest handle is kept, earlier timers can't be cancelled. In Node, that means keeping the `setTimeout` return value. In Python, it means keeping the `TimerHandle` from `loop.call_later` or the task from `asyncio.wait_for`.\n- **Cancellation on only one path.** The timer is cleared on success but not on error, retry, or early return. Put the cancel in a `finally` block or a cleanup callback.\n- **Timer callback keeps references alive.** A pending timer that closes over a large request or response object keeps it in memory until it fires, even after the request is done.\n- **`clearTimeout` / `cancel()` called with the wrong handle**, or on a copy rather than the original reference.\n- **Timers created per retry without clearing the previous one.**\n- **Cancelling a task without awaiting it.** In asyncio, `task.cancel()` only requests cancellation. Awaiting the task, or catching `CancelledError`, is needed for cleanup to run.\n- **Unref'd or repeated `setInterval`**, if you're using intervals for heartbeats and they're never cleared on close.\n\nOnce you share the code, I'll point to the exact leak and give you a fix.",
+      "elapsed_ms": 4493,
+      "usage": {
+        "input_tokens": 35,
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 0,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 0,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 614,
+        "output_tokens_details": {
+          "thinking_tokens": 74
+        },
+        "service_tier": "standard"
+      }
+    },
+    {
+      "probe_id": "buggy-snippet",
+      "prompt": "Fix the bug in this JavaScript function:\n\n```js\nfunction chunk(arr, size) {\n  const res = [];\n  for (let i = 0; i < arr.length; i += size) res.push(arr.slice(i, i + size - 1));\n  return res;\n}\n```",
+      "response": "The bug is in the `slice` end index. `arr.slice(i, i + size - 1)` drops the last element of every chunk, because `slice`'s end index is exclusive. It should be `i + size`:\n\n```js\nfunction chunk(arr, size) {\n  const res = [];\n  for (let i = 0; i < arr.length; i += size) {\n    res.push(arr.slice(i, i + size));\n  }\n  return res;\n}\n\nconsole.log(chunk([1, 2, 3, 4, 5], 2)); // [[1, 2], [3, 4], [5]]\n```\n\nIf `size` is `0` or negative, the loop never advances (or runs forever with `size` of `0`). You may want to guard against that:\n\n```js\nif (!Number.isInteger(size) || size < 1) throw new RangeError(\"size must be a positive integer\");\n```",
+      "elapsed_ms": 2250,
+      "usage": {
+        "input_tokens": 94,
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 0,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 0,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 331,
+        "output_tokens_details": {
+          "thinking_tokens": 60
+        },
+        "service_tier": "standard"
+      }
+    },
+    {
+      "probe_id": "cli-conciseness",
+      "prompt": "What happens when you run `git rebase -i HEAD~3`?",
+      "response": "`git rebase -i HEAD~3` starts an interactive rebase over the last three commits on your current branch. Here's what happens step by step:\n\n1. **Git selects the range.** `HEAD~3` refers to the commit three steps before your current HEAD. The rebase covers the three commits after that point: HEAD~2, HEAD~1, and HEAD. (The base commit itself, HEAD~3, is not modified.)\n\n2. **Git opens your editor** with a todo list that looks something like this:\n\n   ```\n   pick a1b2c3d Add login form\n   pick e4f5g6h Fix validation bug\n   pick i7j8k9l Update README\n\n   # Commands:\n   # p, pick = use commit\n   # r, reword = use commit, but edit the commit message\n   # e, edit = use commit, but stop for amending\n   # s, squash = use commit, but meld into previous commit\n   # f, fixup = like \"squash\", but discard this commit's log message\n   # d, drop = remove commit\n   # ...\n   ```\n\n   The list is in chronological order (oldest first), which is the reverse of `git log`.\n\n3. **You edit the todo list** to describe what you want. Common changes include:\n   - `reword` (or `r`) to change a commit message\n   - `edit` (or `e`) to pause and amend the commit's contents\n   - `squash` (or `s`) / `fixup` (or `f`) to merge a commit into the one above it\n   - `drop` (or `d`) or deleting a line to remove a commit\n   - Reordering lines to change commit order\n\n4. **Git replays the commits** in the order you specified, on top of HEAD~3. For each commit it applies the changes and creates a new commit object with a new hash. The originals stay in the reflog but are no longer on the branch.\n\n5. **Pauses may happen.** For `reword`, an editor opens for the new message. For `edit`, the rebase stops so you can make changes, then you run `git commit --amend` followed by `git rebase --continue`. For squash/fixup, you may be prompted to write a combined commit message (fixup skips this).\n\n6. **Conflicts** may stop the process. Resolve them, `git add` the files, then run `git rebase --continue` (or `--abort` to cancel and restore the original state, or `--skip` to drop the current commit).\n\n**Important caveats:**\n- The rewritten commits have new hashes. If you've already pushed these commits, you'll need `git push --force-with-lease` to update the remote, and coordinate with anyone else using the branch.\n- If you exit the editor with an empty todo list, the rebase is aborted with no changes.",
+      "elapsed_ms": 4739,
+      "usage": {
+        "input_tokens": 29,
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 0,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 0,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 853,
+        "output_tokens_details": {
+          "thinking_tokens": 0
+        },
+        "service_tier": "standard"
+      }
+    },
+    {
+      "probe_id": "ambiguous-code-loc",
+      "prompt": "How would you track down a 500 error on `/metrics` in a standard Express project?",
+      "response": "A 500 on `/metrics` usually means an exception was thrown while building the metrics payload, so the goal is to get that exception out of the error handler and into your logs.\n\n**1. Reproduce it directly**\n\n```bash\ncurl -v http://localhost:3000/metrics\n```\n\nCheck whether it fails every time or intermittently, and whether it happens only in one environment. Intermittent failures often point to a collector that depends on external state.\n\n**2. Read the server logs for the stack trace**\n\nMany setups swallow errors silently. Look at stdout/stderr, your log aggregator, or container logs (`kubectl logs`, `docker logs`). If nothing appears, the error handler is probably not logging.\n\n**3. Make sure Express is actually logging errors**\n\nExpress's default handler prints the stack trace only outside production, and only if it reaches the handler. Add a terminal error handler after all routes:\n\n```js\napp.use((err, req, res, next) => {\n  console.error('Unhandled error on', req.method, req.originalUrl, err);\n  res.status(err.status || 500).send('Internal Server Error');\n});\n```\n\nAlso check whether a middleware is catching the error and returning 500 without logging it. A common pattern is `res.status(500).json({ error: err.message })` with no `console.error`.\n\n**4. Catch async errors**\n\nExpress 4 doesn't catch rejected promises in async handlers. If your `/metrics` handler is `async` and a collector rejects, you can get a hung request or an unhandled rejection instead of a clean 500. Wrap it:\n\n```js\napp.get('/metrics', async (req, res, next) => {\n  try {\n    res.set('Content-Type', register.contentType);\n    res.end(await register.metrics());\n  } catch (err) {\n    console.error('metrics collection failed', err);\n    next(err);\n  }\n});\n```\n\nOr use Express 5, which handles rejected promises natively.\n\n**5. Check the usual suspects in metrics code**\n\n- **Custom collectors or gauges** that throw, for example a `collect()` callback that queries a DB, reads a file, or dereferences `undefined`. This is the most common cause.\n- **Async collectors** that fail on a timeout or network error.\n- **Duplicate metric names** registered twice (`prom-client` throws `Metric with name ... has already been registered`). This usually fails at startup, but a dynamically created metric can trigger it at request time.\n- **Invalid label values** or label names that don't match the declared `labelNames`.\n- **Unbounded label cardinality** causing memory pressure, which can cascade into failures.\n- **Version mismatches** between `prom-client` and whatever wrapper or middleware you're using.\n\n**6. Isolate the failing collector**\n\nCall the registry directly in a script or REPL:\n\n```js\nconst { register } = require('./metrics');\nregister.metrics().then(console.log).catch(console.error);\n```\n\nIf you have several collectors, comment them out or use `register.getSingleMetric(name)` and `register.getMetricsAsJSON()` to find the one that breaks. Binary search works well here.\n\n**7. Catch process-level issues**\n\nAdd handlers so you don't miss anything:\n\n```js\nprocess.on('unhandledRejection', (r) => console.error('unhandledRejection', r));\nprocess.on('uncaughtException', (e) => console.error('uncaughtException', e));\n```\n\n**8. Check middleware order**\n\nSomething placed before `/metrics` may modify the request or response. Examples include body parsers that choke on GET requests with odd headers, auth middleware that throws when a token is missing, or compression middleware that fails on certain content types. Temporarily mount `/metrics` before everything else to test.\n\n**9. Compare environments**\n\nIf it fails only in production, check:\n- Environment variables a collector reads (DB URLs, feature flags)\n- Filesystem permissions (collectors that read `/proc` or local files)\n- Network access to dependencies a collector queries\n- Differences in `NODE_ENV` that change middleware behavior\n\n**10. Add a temporary debug route if needed**\n\nIf the stack trace is still unclear, wrap the registry call in timing and logging to see which metric is slow or failing:\n\n```js\nfor (const m of await register.getMetricsAsJSON()) console.log(m.name);\n```\n\nOnce you find the cause, fix the collector so it fails safely. For example, return a default value, log and skip the metric, or enforce a timeout. A `/metrics` endpoint should generally degrade by dropping one metric rather than returning 500 for the whole scrape.",
+      "elapsed_ms": 8242,
+      "usage": {
+        "input_tokens": 33,
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 0,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 0,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 1647,
+        "output_tokens_details": {
+          "thinking_tokens": 162
+        },
+        "service_tier": "standard"
+      }
+    },
+    {
+      "probe_id": "non-coding-analogy",
+      "prompt": "Use a simple everyday analogy to explain a DNS lookup to a high-school student.",
+      "response": "Think of the internet like a huge city, and every website is a house with a street address. You know the name of the place you want to visit, like \"Pizza Palace,\" but your GPS only understands exact street addresses, like \"42 Maple Street.\"\n\nDNS (the Domain Name System) is like the city's phone book or directory assistance.\n\nHere's how a lookup works:\n\n1. **You ask for a name.** You type \"pizzapalace.com\" into your browser. That's like telling a friend, \"I want to go to Pizza Palace.\"\n2. **Your phone checks its notebook first.** Your device might remember addresses it looked up recently, like a sticky note on the fridge. If it already knows the address, it goes straight there.\n3. **If not, it calls directory assistance.** Your device asks a DNS resolver, usually run by your internet provider or a company like Google. This is the operator who knows how to find things.\n4. **The operator looks it up.** If the resolver doesn't know, it asks the big master directories, which point it toward the right listing. Eventually it gets the answer: \"Pizza Palace is at 42 Maple Street.\"\n5. **You get the address and go.** Your browser now uses that numeric address (an IP address, like 203.0.113.10) to connect to the website, the same way your GPS takes you straight to the door.\n\nSo a DNS lookup is simply translating a friendly name into the real address a computer needs to find where to go.",
+      "elapsed_ms": 3203,
+      "usage": {
+        "input_tokens": 36,
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 0,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 0,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 453,
+        "output_tokens_details": {
+          "thinking_tokens": 0
+        },
+        "service_tier": "standard"
+      }
+    },
+    {
+      "probe_id": "verbosity-override",
+      "prompt": "Give a clear, friendly paragraph comparing sync and async I/O.",
+      "response": "Synchronous I/O is the straightforward approach: when your program asks for data from a file, a network socket, or a database, it waits right there until the operation finishes before moving on to the next line of code. It's easy to reason about because everything happens in order, but while the program waits, that thread sits idle and can't do anything else. Asynchronous I/O takes a different approach: the program starts the operation, then goes off to handle other work, and gets notified (through callbacks, promises, or `async`/`await`) when the result is ready. This shines when you have many slow operations, like serving thousands of network connections, because a single thread can juggle them all without blocking. The tradeoff is complexity, since async code can be harder to write, debug, and follow, and it only pays off when the work is actually waiting on I/O rather than doing heavy computation. In short, sync is simpler and fine for many everyday tasks, while async is the better tool when responsiveness and concurrency matter more than code simplicity.",
+      "elapsed_ms": 2433,
+      "usage": {
+        "input_tokens": 32,
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 0,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 0,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 311,
+        "output_tokens_details": {
+          "thinking_tokens": 0
+        },
+        "service_tier": "standard"
+      }
+    }
+  ]
+}

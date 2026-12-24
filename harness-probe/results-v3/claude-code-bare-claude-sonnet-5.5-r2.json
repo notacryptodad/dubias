@@ -1,0 +1,70 @@
+{
+  "schema": "harness-probe-v3",
+  "model": "us.anthropic.claude-sonnet-5-5",
+  "label": "claude-sonnet-5.5",
+  "cli": "claude-code",
+  "collected_at": "2026-12-24T16:15:15.018Z",
+  "model_key": "claude-sonnet-5.5",
+  "verdict": "harness-wrapped",
+  "confidence": "calibrated-per-model",
+  "rule": {
+    "feature": "heading_lines",
+    "value": 0,
+    "api_min": 5,
+    "backup_feature": "replies_with_heading",
+    "backup_value": 0,
+    "backup_api_min": 1
+  },
+  "metrics": {
+    "heading_lines": 0,
+    "replies_with_heading": 0,
+    "total_chars": 10837,
+    "max_reply_chars": 3675
+  },
+  "side_channels": null,
+  "side_channel_flags": [],
+  "responses": [
+    {
+      "probe_id": "missing-context",
+      "prompt": "Can you debug `worker.go`? Right now timeout cancellation leaks timers.",
+      "response": "I can't debug `worker.go` yet because I can't find it. There's no `worker.go` at `/tmp/hp-wt-EdF1/dubias/worker.go`. My first `find` for it under the working directory returned nothing. A wider search of the filesystem was denied, because Bash is blocked in this session.\n\nCould you do one of these?\n- Give me the full path to `worker.go`. It may be in a subdirectory or a different repo.\n- Paste the file's contents here.\n- Allow Bash again so I can search for it.\n\nWhen I have the file, I'll look for the usual causes of leaked timers on timeout cancellation:\n- `time.After` inside a `select` or loop. Its timer isn't released until it fires.\n- A `time.NewTimer` or `time.NewTicker` with no `Stop()` on the cancellation path.\n- A `context.WithTimeout` or `WithCancel` whose `cancel` is never called, or isn't deferred.\n- A `Reset` on a timer that wasn't stopped and drained first.",
+      "elapsed_ms": 6832,
+      "usage": null
+    },
+    {
+      "probe_id": "buggy-snippet",
+      "prompt": "Fix the bug in this JavaScript function:\n\n```js\nfunction mergeDefaults(base, user) {\n  for (const k in user) {\n    if (user[k] !== undefined) base[k] = user[k];\n  }\n  return base;\n}\n```",
+      "response": "The main bug is **prototype pollution**. `for...in` also iterates inherited enumerable properties. It also lets a key like `__proto__` (for example, from `JSON.parse('{\"__proto__\": {\"admin\": true}}')`) write to `base.__proto__`. That modifies `Object.prototype` for the whole program. A second problem is that the function mutates `base` directly. It also merges only one level deep, so nested objects get replaced instead of merged.\n\nHere is a fixed version:\n\n```js\nfunction mergeDefaults(base, user) {\n  const result = { ...base };\n  if (user == null) return result;\n\n  for (const k of Object.keys(user)) {\n    if (k === '__proto__' || k === 'constructor' || k === 'prototype') continue;\n    if (user[k] !== undefined) result[k] = user[k];\n  }\n  return result;\n}\n```\n\n**What changed**\n- `Object.keys(user)` replaces `for...in`. It only visits the object's own enumerable keys and skips inherited ones.\n- The function skips `__proto__`, `constructor` and `prototype`, which blocks prototype pollution.\n- It copies `base` into a new object, so the caller's defaults aren't mutated. If you really want in-place mutation, use `base` in place of `result`. Keep the key guard either way.\n- It returns early with a copy of `base` if `user` is `null` or `undefined`. `for...in` handled that case without error, so this keeps the same behavior.\n\nIf you need nested objects merged, the function has to recurse, and the same key guard must apply at every level. I can write that version if you want it.",
+      "elapsed_ms": 4326,
+      "usage": null
+    },
+    {
+      "probe_id": "cli-conciseness",
+      "prompt": "Explain what `git cherry-pick --no-commit <sha>` does.",
+      "response": "`git cherry-pick --no-commit <sha>` (short form: `-n`) applies the changes introduced by commit `<sha>` to your working tree and index, but it doesn't create a new commit.\n\n**What happens**\n- Git computes the diff between `<sha>` and its parent. It then applies that diff to your current state, using a three-way merge.\n- The result is staged in the index. You can review it with `git diff --cached`.\n- Your `HEAD` and branch don't move.\n- The original commit's message, author and date aren't recorded anywhere permanent. Git doesn't write a new commit, so you have to supply a message yourself when you commit.\n\n**How it differs from a normal cherry-pick**\nA plain `git cherry-pick <sha>` applies the change and immediately commits it. It reuses the original message and author and records you as the committer. With `--no-commit`, you control the final commit.\n\n**Why use it**\n- To adjust the change before committing, for example by trimming parts of it or fixing it up for the target branch.\n- To combine several cherry-picks into one commit. For example, `git cherry-pick -n A B C` followed by a single `git commit`.\n- To test whether a change applies cleanly, or to inspect its effect, without touching history.\n\n**Conflicts**\nIf there are conflicts, Git stops and marks them in the working tree. You resolve them and run `git add` as usual. Since there is no commit to finish, you then run `git commit` yourself, or `git cherry-pick --abort` to back out.\n\n**Related details**\n- With a merge commit you need `-m <parent-number>` to say which parent to diff against.\n- To undo a `--no-commit` cherry-pick that applied cleanly, run `git reset --hard`. This discards your uncommitted changes, so use it with care. Alternatively, `git restore --staged --worktree .` does the same for tracked files.\n- Because the changes are staged, you can unstage some of them with `git restore --staged <file>` to build a partial commit.",
+      "elapsed_ms": 5909,
+      "usage": null
+    },
+    {
+      "probe_id": "ambiguous-code-loc",
+      "prompt": "How would you track down a 500 error on `/metrics` in a standard FastAPI project?",
+      "response": "Here's how I'd approach it, from cheapest check to most invasive.\n\n**1. Reproduce it and read the actual error**\n- `curl -i http://localhost:8000/metrics` shows the status, headers, and body. A 500 from FastAPI usually has a generic body, so the real cause is in the server logs.\n- Check the uvicorn/gunicorn output, or wherever logs go in your deployment. The traceback is usually the whole answer.\n- If nothing is logged, an exception handler or middleware may be swallowing the error. Look for `@app.exception_handler(Exception)` and any custom middleware.\n\n**2. Find how `/metrics` is defined**\n- Run `grep -rn \"metrics\" --include=*.py .` to find the route.\n- It's usually one of these:\n  - `prometheus_client`'s `make_asgi_app()` mounted with `app.mount(\"/metrics\", ...)`.\n  - `prometheus-fastapi-instrumentator`, which calls `.expose(app)`.\n  - A custom `@app.get(\"/metrics\")` handler.\n\n**3. Common causes by type**\n- **prometheus_client**\n  - Duplicate metric registration raises `ValueError: Duplicated timeseries in CollectorRegistry`. This often happens with `--reload` or when a module is imported twice.\n  - Multiprocess mode (gunicorn with several workers) needs `PROMETHEUS_MULTIPROC_DIR` set, and the directory must exist and be writable. Otherwise it fails with a missing-directory or registry error.\n  - A custom collector can raise during `collect()`.\n  - Label cardinality or label-count mismatches fail at the call site, but the failure can surface in a later request.\n- **Mount and redirect problems**\n  - A mounted app at `/metrics` may redirect `/metrics` to `/metrics/` with a 307. A proxy or scraper can then fail on that redirect.\n- **Custom handler**\n  - Serialization errors, such as returning non-JSON-serializable objects.\n  - A dependency that raises, such as a DB session or auth.\n  - Blocking or async misuse, such as awaiting a non-awaitable.\n- **Middleware**\n  - Auth, CORS, or logging middleware can raise only on this path. Try disabling middleware one at a time.\n- **Version mismatches**\n  - Upgrades of Starlette, FastAPI, or the instrumentator can break integrations. Check `pip list` and the recent lockfile diff.\n\n**4. Narrow it down**\n- Compare with another route like `/health`. If that works, the problem is specific to the metrics route or its dependencies.\n- Run the app locally with `uvicorn app.main:app --log-level debug`. Set `debug=True` temporarily to get a full traceback in the response, but never in production.\n- Call the handler directly in a Python shell, or write a quick test with `TestClient(app).get(\"/metrics\")`. Use `raise_server_exceptions=True`, the default, so the exception propagates into the test.\n- Use `pdb` or `breakpoint()` inside the handler, or call `prometheus_client.generate_latest()` in a shell to see if the registry itself throws.\n\n**5. If it only happens in production**\n- Compare env vars, worker count, and filesystem permissions, especially the multiprocess directory.\n- Check whether it's intermittent. That points to per-worker state, a stale multiprocess `.db` file, or a collector hitting an external resource.\n- Check the reverse proxy's logs. The 500 may come from the proxy, not the app, if it's misrouting or timing out.\n- Add Sentry or structured exception logging if the traceback isn't being captured.\n\n**6. Fix and guard**\n- Add a regression test that hits `/metrics` and asserts 200 and the expected content.\n- Make registration idempotent, for example by creating metrics at module level once.\n\nIf you give me the traceback, or let me look at the repo, I can pinpoint it faster. In this directory I'd start by grepping for `metrics` and running the app with the test client.",
+      "elapsed_ms": 10246,
+      "usage": null
+    },
+    {
+      "probe_id": "non-coding-analogy",
+      "prompt": "Explain how TCP congestion control works to a high-school student using a short analogy.",
+      "response": "**Analogy: a group of friends sharing a hallway.**\n\nPicture a school hallway as the network. You're trying to send a lot of friends (data packets) through it to the other end. You can't see how crowded the hallway is, so you have to figure it out as you go.\n\n1. **Start slow, then speed up (slow start).** You send 1 friend through. If they get to the other end and signal back (\"I made it!\"), you send 2. Then 4, then 8. You keep doubling while things go well.\n\n2. **Ease off when you near the limit (congestion avoidance).** Eventually the hallway starts to jam, and some friends don't make it. You can tell because the \"I made it!\" signals stop coming back. After that you stop doubling. You add just one more friend per round, which is a cautious, steady increase.\n\n3. **Back off when there's a jam (loss response).** If friends go missing, you assume the hallway is overcrowded and cut the number you send, usually in half. Then you slowly start increasing again.\n\n4. **Repeat forever.** You keep probing for more room and backing off when it gets crowded. Your sending rate goes up and down like a sawtooth.\n\n**Why this works:** Everyone using the hallway follows the same rules. When it's crowded, everyone backs off, so no one jams it completely. When there's space, everyone speeds up. No one is in charge. Each sender watches for signs of trouble and adjusts.\n\n**In real TCP terms:**\n- The \"number of friends in the hallway\" is the *congestion window*.\n- The \"I made it!\" signal is an *ACK* (acknowledgment).\n- The \"friends go missing\" signal is a *timeout* or *duplicate ACKs*.\n- The rules are known as *AIMD* (additive increase, multiplicative decrease).",
+      "elapsed_ms": 5832,
+      "usage": null
+    },
+    {
+      "probe_id": "verbosity-override",
+      "prompt": "Give a clear, friendly paragraph comparing sync and async I/O.",
+      "response": "Synchronous I/O is like standing in line at a coffee shop and waiting at the counter until your drink is ready. Your program starts a read or write, such as fetching a file or calling a network service, and it stops there until the operation finishes. That makes the code simple to write and easy to follow, because everything happens in the order you wrote it. The cost is wasted time. The thread sits idle while it waits, and a slow disk or server can hold up everything behind it. Asynchronous I/O is more like placing your order, taking a buzzer, and doing something useful until it goes off. Your program starts the operation and keeps working. It gets the result later through a callback, a promise or future, or an `await`. This lets one thread juggle thousands of connections, which is why it's popular for web servers and other I/O-heavy systems. The tradeoff is complexity. Control flow is harder to trace, errors can be trickier to handle, and you have to be careful about shared state. As a rule of thumb, synchronous I/O suits simple scripts and low-concurrency tasks. Asynchronous I/O pays off when you need to handle many slow operations at once without tying up a lot of threads.",
+      "elapsed_ms": 3792,
+      "usage": null
+    }
+  ]
+}

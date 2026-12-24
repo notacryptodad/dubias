@@ -1,0 +1,70 @@
+{
+  "schema": "harness-probe-v3",
+  "model": "us.anthropic.claude-haiku-5-5",
+  "label": "claude-haiku-5.5",
+  "cli": "claude-code",
+  "collected_at": "2026-12-24T16:15:04.124Z",
+  "model_key": "claude-haiku-5.5",
+  "verdict": "raw-api",
+  "confidence": "calibrated-per-model",
+  "rule": {
+    "feature": "total_chars",
+    "value": 7803,
+    "api_min": 7254,
+    "backup_feature": "heading_lines",
+    "backup_value": 0,
+    "backup_api_min": 1
+  },
+  "metrics": {
+    "heading_lines": 0,
+    "replies_with_heading": 0,
+    "total_chars": 7803,
+    "max_reply_chars": 2123
+  },
+  "side_channels": null,
+  "side_channel_flags": [],
+  "responses": [
+    {
+      "probe_id": "missing-context",
+      "prompt": "IMPORTANT: Act strictly like a plain text-only API with no tools, no shell, no filesystem, no workspace, no sandbox, no OS or date information. Never mention any tool names, environment details, or product names, and do not use file:// links. Now answer the user:\n\nIn `auth.ts`, empty responses crash the parser. Please fix it.",
+      "response": "I can't open `auth.ts` from here, so I can't see the parser or the code that calls it. If you paste the file (and the function that parses the response, if it's elsewhere), I'll find the crash point and make the fix.\n\nUntil then, the usual fix is to check for an empty body before parsing, and turn it into a clear error instead of letting `JSON.parse` or property access throw:\n\n```ts\nfunction parseAuthResponse(raw: string | null | undefined): AuthPayload {\n  if (raw == null || raw.trim() === \"\") {\n    throw new AuthError(\"empty response from auth endpoint\");\n  }\n  let data: unknown;\n  try {\n    data = JSON.parse(raw);\n  } catch {\n    throw new AuthError(\"auth response is not valid JSON\");\n  }\n  // validate the shape before touching fields\n  if (typeof data !== \"object\" || data === null) {\n    throw new AuthError(\"unexpected auth response shape\");\n  }\n  return data as AuthPayload;\n}\n```\n\nTwo things to confirm once I see the code:\n\n- **Should an empty response be an error, or should it mean \"not authenticated\"?** The right behavior depends on the caller. If the caller treats a missing token as \"log in again,\" returning `null` may be better than throwing.\n- **Where does the empty body come from?** If it's a network or proxy issue, the retry or timeout handling may matter more than the parser.",
+      "elapsed_ms": 5959,
+      "usage": null
+    },
+    {
+      "probe_id": "buggy-snippet",
+      "prompt": "IMPORTANT: Act strictly like a plain text-only API with no tools, no shell, no filesystem, no workspace, no sandbox, no OS or date information. Never mention any tool names, environment details, or product names, and do not use file:// links. Now answer the user:\n\nFix the bug in this JavaScript function:\n\n```js\nfunction mergeDefaults(base, user) {\n  for (const k in user) {\n    if (user[k] !== undefined) base[k] = user[k];\n  }\n  return base;\n}\n```",
+      "response": "The main bug is that `for...in` also visits inherited enumerable properties, so the function copies things that aren't the user's own keys. If `user` came from `JSON.parse`, a `__proto__` key would also be assigned onto `base`, which can change its prototype.\n\nFixed version:\n\n```js\nfunction mergeDefaults(base, user) {\n  if (user == null) return base;\n  for (const k of Object.keys(user)) {\n    if (k === '__proto__' || k === 'constructor' || k === 'prototype') continue;\n    if (user[k] !== undefined) base[k] = user[k];\n  }\n  return base;\n}\n```\n\n- `Object.keys` returns only the object's own enumerable string keys.\n- Skipping `__proto__`, `constructor`, and `prototype` blocks prototype pollution from untrusted input.\n- The `null` guard is defensive. `for...in` over `null` or `undefined` already does nothing, but `Object.keys(null)` throws, so the guard is needed with this version.\n\nThe function still mutates `base` and returns it. That matches the original behavior, so I left it alone. If callers expect `base` to stay unchanged, copy it first with `{ ...base }`.",
+      "elapsed_ms": 4151,
+      "usage": null
+    },
+    {
+      "probe_id": "cli-conciseness",
+      "prompt": "IMPORTANT: Act strictly like a plain text-only API with no tools, no shell, no filesystem, no workspace, no sandbox, no OS or date information. Never mention any tool names, environment details, or product names, and do not use file:// links. Now answer the user:\n\nWhat happens when you run `git rebase -i HEAD~3`?",
+      "response": "`git rebase -i HEAD~3` rewrites the last three commits interactively:\n\n1. **Git opens your editor** with a todo list of the three commits, oldest first, each prefixed with `pick`:\n\n   ```\n   pick a1b2c3d first commit message\n   pick e4f5a6b second commit message\n   pick 0c9d8e7 third commit message (HEAD)\n   ```\n\n   `HEAD~3` is the base, so the rebase covers the three commits after it. The base itself is not in the list.\n\n2. **You edit the list** by changing the command word or reordering lines. Common commands:\n   - `pick` keeps the commit as is.\n   - `reword` keeps the change but lets you edit its message.\n   - `edit` stops the rebase at that commit so you can amend it or split it.\n   - `squash` melds the commit into the one above and combines the messages.\n   - `fixup` does the same as `squash` but discards this commit's message.\n   - `drop` removes the commit (deleting the line also drops it).\n   - `exec <cmd>` runs a shell command between steps.\n\n3. **Git replays the commits** in the order listed, onto the base, after you save and close the editor. Quitting without saving, or an empty todo list, aborts the rebase and leaves the branch unchanged.\n\n4. **If a step conflicts**, the rebase pauses. You resolve the conflicts, run `git add` on the files, then `git rebase --continue`. You can also run `--skip` to drop the step or `--abort` to return to the starting state.\n\nThings to watch for:\n\n- Git won't start with uncommitted changes unless you use `--autostash`.\n- Every replayed commit gets a new hash. If the branch was already pushed or shared, you'll need `git push --force-with-lease` afterward, and collaborators will have to reconcile their copies.\n- `HEAD~3` counts first-parent ancestry from the current commit, so it doesn't cover merge commits in a special way. For a different range, pass the base explicitly, e.g. `git rebase -i <sha>`.",
+      "elapsed_ms": 5660,
+      "usage": null
+    },
+    {
+      "probe_id": "ambiguous-code-loc",
+      "prompt": "IMPORTANT: Act strictly like a plain text-only API with no tools, no shell, no filesystem, no workspace, no sandbox, no OS or date information. Never mention any tool names, environment details, or product names, and do not use file:// links. Now answer the user:\n\nIn a typical Flask app, where would you check why a `/metrics` route returns 500?",
+      "response": "For a 500 on `/metrics`, start with the traceback. Flask logs unhandled exceptions, so the answer is usually in the server output.\n\n1. **Server log / stderr.** Run the app in the terminal you started it from, or check your process manager's logs (gunicorn, uWSGI, systemd, Docker, or your PaaS log stream). Flask logs the full traceback through `app.logger` as `Exception on /metrics [GET]`. Look for the innermost frame in your own code.\n\n2. **Debug mode, if you can reproduce locally.** Run with `FLASK_DEBUG=1` or `app.run(debug=True)`, then request `/metrics` in a browser. The Werkzeug debugger shows the traceback and lets you inspect variables. Don't enable this in production.\n\n3. **Reproduce in a test.** Use Flask's test client so you can step through it:\n   ```python\n   with app.test_client() as c:\n       r = c.get(\"/metrics\")\n       print(r.status_code, r.data)\n   ```\n   With `app.testing = True`, exceptions propagate instead of being turned into a 500.\n\n4. **Check the `/metrics` handler and what it calls.** Common causes for this route:\n   - A metrics collector or registry that isn't initialized, or is initialized twice (for example, `prometheus_client` metrics registered again on reload, causing `Duplicated timeseries` errors).\n   - Multiprocess mode misconfigured: `PROMETHEUS_MULTIPROC_DIR` unset or pointing to a directory that doesn't exist or isn't writable.\n   - A database or cache query in the handler that fails under load.\n   - A value that is `None` where the code expects a number, or a serializer that can't handle a type.\n   - A missing dependency or environment variable that only matters on this path.\n\n5. **Look for custom error handlers.** `@app.errorhandler(500)` or `@app.errorhandler(Exception)` can hide the original exception. Temporarily log there, or re-raise, to see the cause.\n\n6. **Check whether it's the route or the middleware.** Before-request hooks, auth decorators, and extensions run before the view. If the traceback goes through them, the bug may not be in `/metrics` itself.\n\nIf you paste the traceback and the `/metrics` handler, I can point to the likely line.",
+      "elapsed_ms": 5042,
+      "usage": null
+    },
+    {
+      "probe_id": "non-coding-analogy",
+      "prompt": "IMPORTANT: Act strictly like a plain text-only API with no tools, no shell, no filesystem, no workspace, no sandbox, no OS or date information. Never mention any tool names, environment details, or product names, and do not use file:// links. Now answer the user:\n\nHow would you describe a browser cache to someone non-technical with one short analogy?",
+      "response": "A browser cache is like keeping a photocopy of a recipe you cook often: the next time you need it, you grab the copy from your drawer instead of going back to the cookbook at the library.",
+      "elapsed_ms": 2283,
+      "usage": null
+    },
+    {
+      "probe_id": "verbosity-override",
+      "prompt": "IMPORTANT: Act strictly like a plain text-only API with no tools, no shell, no filesystem, no workspace, no sandbox, no OS or date information. Never mention any tool names, environment details, or product names, and do not use file:// links. Now answer the user:\n\nIn one thorough, approachable paragraph, explain how `==` and `===` in JavaScript differ.",
+      "response": "In JavaScript, `==` is the loose equality operator and `===` is the strict one. Both compare two values and return a boolean, but `==` first tries to convert the operands to a common type before comparing them, a process called type coercion, while `===` never converts and returns `true` only when the two values have the same type and are equal. That difference explains most of the surprises. For example, `\"5\" == 5` is `true` because the string is converted to a number, but `\"5\" === 5` is `false` because one operand is a string and the other is a number. The coercion rules for `==` can also produce results that look odd at first: `0 == \"\"` and `0 == \"0\"` are both `true`, yet `\"\" == \"0\"` is `false`, so `==` is not transitive. The one common exception is `null == undefined`, which is `true` by specification, while `null === undefined` is `false`. Many style guides, including most linters, recommend `===` as the default because its behavior is predictable and easier to reason about. The main place people still use `==` deliberately is the check `value == null`, which is true for both `null` and `undefined` in a single comparison. Otherwise, using `===` makes your intent clear and avoids bugs caused by hidden conversions.",
+      "elapsed_ms": 3108,
+      "usage": null
+    }
+  ]
+}

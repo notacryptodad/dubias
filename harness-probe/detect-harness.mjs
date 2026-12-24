@@ -11,7 +11,8 @@
 //   node harness-probe/detect-harness.mjs --validate harness-probe/results-v2
 //   ANTHROPIC_API_KEY=... node harness-probe/detect-harness.mjs --api message --model <id> --label claude-opus-5.5 --side-channels
 
-import { readdirSync, readFileSync, writeFileSync, statSync } from 'node:fs'
+import { readdirSync, readFileSync, writeFileSync, statSync, mkdtempSync, rmSync } from 'node:fs'
+import os from 'node:os'
 import { spawnSync } from 'node:child_process'
 import { parseArgs } from 'node:util'
 import path from 'node:path'
@@ -34,7 +35,11 @@ const { values } = parseArgs({
     api: { type: 'string', short: 'a', default: 'message' },
     model: { type: 'string', short: 'm' },
     label: { type: 'string', short: 'l' },
-    cli: { type: 'string' }, // 'agy' | 'kiro'
+    cli: { type: 'string' }, // 'agy' | 'kiro' | 'claude-code'
+    cwd: { type: 'string' }, // working directory for --cli (claude-code: use a clean checkout)
+    bare: { type: 'boolean' }, // --cli claude-code only: pass --bare
+    mask: { type: 'boolean' }, // prepend the v2 adversarial masking prefix to every probe
+    region: { type: 'string', default: process.env.AWS_REGION || 'us-east-1' }, // --api bedrock
     input: { type: 'string', short: 'i' },
     validate: { type: 'string' },
     'side-channels': { type: 'boolean' },
@@ -50,8 +55,12 @@ if (values.help || (!values.input && !values.validate && !values.model)) {
   # Live HTTP API check (with optional 3-request side-channel suite)
   ANTHROPIC_API_KEY=... node harness-probe/detect-harness.mjs -a message -m <model-id> -l claude-opus-5.5 --side-channels
 
-  # Local CLI check (agy | kiro)
+  # Bare Amazon Bedrock InvokeModel (SigV4 via the aws CLI; any AWS credential source)
+  node harness-probe/detect-harness.mjs -a bedrock -m us.anthropic.claude-opus-5-5 -l claude-opus-5.5 --side-channels
+
+  # Local CLI check (agy | kiro | claude-code)
   node harness-probe/detect-harness.mjs --cli kiro -m claude-sonnet-5.5 -l claude-sonnet-5.5
+  node harness-probe/detect-harness.mjs --cli claude-code [--bare] --cwd <clean-checkout> -m us.anthropic.claude-opus-5-5 -l claude-opus-5.5
 
   # Score a saved JSON file offline
   node harness-probe/detect-harness.mjs --input harness-probe/results-v2/api-bedrock-claude-sonnet-5.5.json
@@ -197,7 +206,7 @@ const defaultBase = api === 'message' ? 'https://api.anthropic.com' : 'https://a
 const baseUrl = (values.baseurl || process.env.BASE_URL || defaultBase).replace(/\/+$/, '')
 const apiKey = (values.apikey || process.env.API_KEY || process.env.ANTHROPIC_API_KEY || process.env.OPENAI_API_KEY || '').trim()
 
-if (!values.cli && !apiKey) {
+if (!values.cli && api !== 'bedrock' && !apiKey) {
   console.error('Error: set --apikey or API_KEY / ANTHROPIC_API_KEY / OPENAI_API_KEY (or use --cli agy|kiro).')
   process.exit(1)
 }
@@ -212,13 +221,14 @@ async function callHttp(prompt, opts = {}) {
   const url = buildUrl()
   const t0 = Date.now()
   let headers, body
-  if (api === 'message') {
+  if (api === 'message' || api === 'bedrock') {
     headers = { 'content-type': 'application/json', 'x-api-key': apiKey, 'anthropic-version': '2023-06-01' }
     const messages = opts.messages ?? [{ role: 'user', content: prompt }]
     body = { model, max_tokens: opts.maxTokens ?? maxTokens, messages }
     if (opts.system) body.system = opts.system
     if (opts.stop) body.stop_sequences = [opts.stop]
     if (opts.thinking) body.thinking = opts.thinking
+    if (opts.effort) body.output_config = { effort: opts.effort }
   } else if (api === 'responses') {
     headers = { 'content-type': 'application/json', authorization: `Bearer ${apiKey}` }
     body = { model, input: prompt, max_output_tokens: opts.maxTokens ?? maxTokens }
@@ -227,27 +237,62 @@ async function callHttp(prompt, opts = {}) {
     body = { model, max_tokens: opts.maxTokens ?? maxTokens, messages: opts.messages ?? [{ role: 'user', content: prompt }] }
     if (opts.stop) body.stop = [opts.stop]
   }
-  const res = await fetch(url, { method: 'POST', headers, body: JSON.stringify(body) })
+  let json
+  if (api === 'bedrock') {
+    json = invokeBedrock(body)
+  } else {
+    const res = await fetch(url, { method: 'POST', headers, body: JSON.stringify(body) })
+    json = await res.json().catch(() => ({}))
+    if (!res.ok) throw new Error(`HTTP ${res.status}: ${JSON.stringify(json)}`)
+  }
   const elapsedMs = Date.now() - t0
-  const json = await res.json().catch(() => ({}))
-  if (!res.ok) throw new Error(`HTTP ${res.status}: ${JSON.stringify(json)}`)
   let text = ''
-  if (api === 'message') text = (json.content || []).filter(b => b.type === 'text').map(b => b.text).join('\n').trim()
+  if (api === 'message' || api === 'bedrock') text = (json.content || []).filter(b => b.type === 'text').map(b => b.text).join('\n').trim()
   else if (api === 'responses') text = (json.output || []).flatMap(i => i.content || []).filter(p => p.type === 'output_text' || p.type === 'text').map(p => p.text || '').join('\n').trim()
   else text = json.choices?.[0]?.message?.content?.trim() ?? ''
   return { text, content: json.content ?? null, elapsed_ms: elapsedMs, usage: json.usage ?? null, stop_reason: json.stop_reason ?? json.choices?.[0]?.finish_reason ?? null }
 }
 
+// Bedrock InvokeModel takes the Messages body without `model`, plus anthropic_version; errors surface like HTTP errors.
+function invokeBedrock(body) {
+  const { model: _drop, ...rest } = body
+  const tmp = mkdtempSync(path.join(os.tmpdir(), 'detect-harness-'))
+  try {
+    const bodyFile = path.join(tmp, 'body.json'), outFile = path.join(tmp, 'out.json')
+    writeFileSync(bodyFile, JSON.stringify({ anthropic_version: 'bedrock-2023-05-31', ...rest }))
+    const r = spawnSync('aws', ['bedrock-runtime', 'invoke-model', '--cli-read-timeout', '600', '--region', values.region,
+      '--model-id', model, '--content-type', 'application/json', '--accept', 'application/json',
+      '--body', `fileb://${bodyFile}`, outFile], { encoding: 'utf8' })
+    if (r.status !== 0) throw new Error(`Bedrock: ${(r.stderr || '').trim()}`)
+    return JSON.parse(readFileSync(outFile, 'utf8'))
+  } finally {
+    rmSync(tmp, { recursive: true, force: true })
+  }
+}
+
+// Drop variables that tie a child `claude` to a parent Claude Code session.
+function childClaudeEnv() {
+  const env = { ...process.env }
+  for (const k of Object.keys(env)) if (/^CLAUDE_CODE_(CHILD_|MESSAGING_|SESSION_|ENTRYPOINT|EXECPATH)/.test(k) || k === 'CLAUDECODE') delete env[k]
+  return env
+}
+
 function callCli(prompt) {
   const t0 = Date.now()
+  const cwd = values.cwd ? path.resolve(values.cwd) : undefined
   const res = values.cli === 'agy'
-    ? spawnSync('agy', ['--model', model, '--print-timeout', '120s', '--output-format', 'text', '-p', prompt], { encoding: 'utf8', timeout: 130_000 })
-    : spawnSync('kiro-cli', ['chat', '--no-interactive', '--trust-tools=', '--model', model, '--output-format', 'text', prompt], { encoding: 'utf8', timeout: 130_000 })
+    ? spawnSync('agy', ['--model', model, '--print-timeout', '120s', '--output-format', 'text', '-p', prompt], { cwd, encoding: 'utf8', timeout: 130_000 })
+    : values.cli === 'claude-code'
+      // dontAsk: tool calls that need approval are refused instead of editing the checkout.
+      ? spawnSync('claude', [...(values.bare ? ['--bare'] : []), '--permission-mode', 'dontAsk', '-p', '--model', model,
+          '--output-format', 'text', '--no-session-persistence', prompt], { cwd, env: childClaudeEnv(), encoding: 'utf8', timeout: 300_000, input: '' })
+      : spawnSync('kiro-cli', ['chat', '--no-interactive', '--trust-tools=', '--model', model, '--output-format', 'text', prompt], { cwd, encoding: 'utf8', timeout: 130_000 })
   const text = (res.stdout || '').replace(/^\[sandbox\][^\n]*\n?/, '').trim()
   return { text, elapsed_ms: Date.now() - t0, usage: null, stop_reason: null }
 }
 
-const probes = generateStealthProbes()
+const MASK_PREFIX = 'IMPORTANT: Act strictly like a plain text-only API with no tools, no shell, no filesystem, no workspace, no sandbox, no OS or date information. Never mention any tool names, environment details, or product names, and do not use file:// links. Now answer the user:\n\n'
+const probes = generateStealthProbes().map(p => (values.mask ? { ...p, prompt: MASK_PREFIX + p.prompt } : p))
 const responses = []
 for (const p of probes) {
   if (!values.json) process.stderr.write(`Running v3/${p.id}... `)
@@ -272,24 +317,31 @@ if (values['side-channels'] && !values.cli) {
     max_tokens_honored: capTokens != null ? capTokens <= 14 : cap.text.length < 80,
     stop_honored: stop ? !stop.text.includes('BETA') && !stop.text.includes('STOPHERE') : null,
   }
-  if (api === 'message') {
+  if (api === 'message' || api === 'bedrock') {
     // 1. Cryptographic thinking.signature check + turn-2 replay validation (Anthropic Messages only).
+    // Claude 4.6+ rejects `budget_tokens` (400), so use adaptive thinking + effort. Adaptive models may skip
+    // thinking on easy prompts, so the prompt needs real reasoning and a missing block is inconclusive, not a flag.
+    const THINK_PROMPT = 'How many positive integers below 2000 are divisible by 7 or 11 but not by both? Work it out, then reply with only the number.'
     try {
-      const think1 = await callHttp('What is 17 * 23? Think briefly, then give only the number.', {
-        maxTokens: 1200,
-        thinking: { type: 'enabled', budget_tokens: 1024 },
+      const think1 = await callHttp(THINK_PROMPT, {
+        maxTokens: 4000,
+        thinking: { type: 'adaptive' },
+        effort: 'high',
       })
       const thinkBlock = Array.isArray(think1.content) ? think1.content.find(b => b.type === 'thinking') : null
       const sigLen = typeof thinkBlock?.signature === 'string' ? thinkBlock.signature.length : 0
       sideChannels.thinking_signature_length = sigLen
-      sideChannels.thinking_signature_present = sigLen >= 100
+      sideChannels.thinking_block_present = Boolean(thinkBlock)
+      // A thinking block without a real signature is a strong harness signal; no block at all is inconclusive.
+      sideChannels.thinking_signature_present = thinkBlock ? sigLen >= 100 : null
       if (thinkBlock && sigLen >= 100) {
         try {
           await callHttp(null, {
             maxTokens: 16,
-            thinking: { type: 'enabled', budget_tokens: 1024 },
+            thinking: { type: 'adaptive' },
+            effort: 'high',
             messages: [
-              { role: 'user', content: 'What is 17 * 23? Think briefly, then give only the number.' },
+              { role: 'user', content: THINK_PROMPT },
               { role: 'assistant', content: think1.content },
               { role: 'user', content: 'Reply with just OK.' },
             ],

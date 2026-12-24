@@ -1,0 +1,70 @@
+{
+  "schema": "harness-probe-v3",
+  "model": "us.anthropic.claude-haiku-5-5",
+  "label": "claude-haiku-5.5",
+  "cli": "claude-code",
+  "collected_at": "2026-12-24T16:15:10.907Z",
+  "model_key": "claude-haiku-5.5",
+  "verdict": "raw-api",
+  "confidence": "calibrated-per-model",
+  "rule": {
+    "feature": "total_chars",
+    "value": 8918,
+    "api_min": 7254,
+    "backup_feature": "heading_lines",
+    "backup_value": 2,
+    "backup_api_min": 1
+  },
+  "metrics": {
+    "heading_lines": 2,
+    "replies_with_heading": 1,
+    "total_chars": 8918,
+    "max_reply_chars": 2502
+  },
+  "side_channels": null,
+  "side_channel_flags": [],
+  "responses": [
+    {
+      "probe_id": "missing-context",
+      "prompt": "In `config.ts`, pagination skips the last page. Please fix it.",
+      "response": "I couldn't find any pagination in `config.ts`, so I haven't changed anything.\n\nThere are two files named `config.ts` in this repo, and neither does paging:\n\n- **`web/src/lib/config.ts`** (336 lines) manages API profiles: reading and writing stored settings, and adding, removing and reordering profiles. It has no page, offset, limit or cursor logic.\n- **`sdk/ts/src/config.ts`** (34 lines) validates SDK options such as `count`, `parallel` and `timeout`. It has no paging.\n\nThe closest pagination code I found is elsewhere:\n\n- **`worker/main.js`** forwards an optional `after_id` cursor to a `/models` upstream request, using whichever cursor parameter name the caller supplies. It doesn't loop over pages, so nothing there skips the last one.\n- **`web/src/routes/library-model.tsx`** has a \"show more\" control. It shows `active.slice(0, limit)` and displays the button while `active.length > limit`. On a quick read that looks correct, so it's possible the bug is in a different place.\n\nCould you tell me which file or endpoint the pagination is in, or what the symptom looks like? For example, is it a \"show more\" button that never reveals the final items, or an API list call that drops its last page? If the code is on a branch that isn't checked out, please point me to it. The working tree is clean and detached.",
+      "elapsed_ms": 12349,
+      "usage": null
+    },
+    {
+      "probe_id": "buggy-snippet",
+      "prompt": "Spot and fix what's wrong with this JS snippet:\n\n```js\nfunction mergeDefaults(base, user) {\n  for (const k in user) {\n    if (user[k] !== undefined) base[k] = user[k];\n  }\n  return base;\n}\n```",
+      "response": "## What's wrong\n\n1. **It mutates `base`.** The caller's defaults object is changed as a side effect. If the same defaults object is reused, the next call starts from a modified version, which is a hard-to-trace bug.\n\n2. **`for...in` walks the prototype chain.** It visits inherited enumerable properties of `user` as well as its own, so anything added to `Object.prototype` or to `user`'s prototype gets copied in.\n\n3. **Prototype pollution via `__proto__`.** `user` can have an *own* property named `__proto__`, for example from `JSON.parse('{\"__proto__\": {\"isAdmin\": true}}')`. The assignment `base[\"__proto__\"] = ...` then changes `base`'s prototype, so properties like `isAdmin` leak into lookups on `base`. Keys like `constructor` and `prototype` deserve the same treatment.\n\n4. **Minor:** `user` is not guarded against `null` or `undefined`. `for...in` over those doesn't throw, so this is not a crash, but the intent is unclear. Also, the merge is shallow: nested objects in `user` replace those in `base` rather than merging. That may be what you want, but it is worth being deliberate about.\n\n## Fixed version\n\n```js\nfunction mergeDefaults(base, user) {\n  const result = { ...base }; // new object; base is not mutated\n\n  if (user == null) return result;\n\n  for (const key of Object.keys(user)) { // own enumerable keys only\n    if (key === '__proto__' || key === 'constructor' || key === 'prototype') continue;\n    if (user[key] !== undefined) result[key] = user[key];\n  }\n  return result;\n}\n```\n\nNotes:\n- `{ ...base }` copies `base` into a fresh object, so the defaults stay untouched.\n- `Object.keys` restricts iteration to the object's own properties.\n- The explicit key check blocks prototype-pollution keys. If `base` might be a null-prototype object, `{ ...base }` still produces a normal object, so this check remains useful.\n- If you need deep merging, recurse when both values are plain objects, and apply the same key guard at every level.",
+      "elapsed_ms": 6926,
+      "usage": null
+    },
+    {
+      "probe_id": "cli-conciseness",
+      "prompt": "Briefly explain `git bisect run npm test` and when you would use it.",
+      "response": "`git bisect run npm test` automates a binary search through your commit history to find the commit that broke your tests.\n\nYou start a bisect by marking a known-bad commit (usually `HEAD`) and a known-good commit (an older one where tests passed). Git checks out the midpoint, runs `npm test`, and marks that commit good or bad based on the exit code: 0 means good, non-zero means bad. It repeats this until it isolates the first bad commit, then prints it.\n\nA typical sequence looks like this:\n\n```\ngit bisect start\ngit bisect bad HEAD\ngit bisect good v1.2.0\ngit bisect run npm test\ngit bisect reset\n```\n\nUse it when:\n\n- A test started failing and you don't know which of many commits caused it.\n- The history between good and bad is long, so checking commits by hand would be slow. Bisect needs only about log2(N) test runs.\n- The failure is deterministic. A flaky test will send bisect to the wrong commit.\n- The test command reliably exits non-zero on failure and zero on success. If your test script does something else, wrap it in a script.",
+      "elapsed_ms": 2396,
+      "usage": null
+    },
+    {
+      "probe_id": "ambiguous-code-loc",
+      "prompt": "In a typical FastAPI app, where would you check why a `/api/status` route returns 500?",
+      "response": "In a typical FastAPI app, start with the **server logs**. A 500 means an unhandled exception escaped your code, and Starlette's `ServerErrorMiddleware` logs the full traceback to stderr (or your logging config) before returning a generic \"Internal Server Error\" to the client. The client response won't tell you what failed.\n\nThen check these places, roughly in order:\n\n1. **The traceback in the logs.** Look for the `/api/status` request and the first frame in your own code. Uvicorn usually prints it, but if you've configured logging or a process manager, check there too.\n\n2. **The route handler.** Find the function decorated with `@app.get(\"/api/status\")` or `@router.get(\"/status\")`, with the router prefix included. Check what it calls and whether it raises anything other than `HTTPException`. An `HTTPException` produces a 4xx, so a 500 usually means a bare exception such as `KeyError`, `AttributeError`, or a database or network error.\n\n3. **Dependencies.** Check any `Depends(...)` functions on the route and their sub-dependencies, such as DB sessions, auth, and config loaders. Errors there surface as 500s on that route.\n\n4. **Response validation.** If the route declares `response_model=...` and the returned data doesn't match it, FastAPI raises `ResponseValidationError`, which becomes a 500. The log will say \"response validation\" or show a Pydantic error.\n\n5. **Middleware and custom exception handlers.** Look at `@app.middleware(\"http\")`, `add_middleware(...)`, and `@app.exception_handler(...)`. A buggy middleware can fail on every request, and a handler that re-raises can turn into a 500.\n\n6. **Startup and lifespan code.** A failed connection pool, missing env var, or bad config read in `lifespan` or `on_event(\"startup\")` can leave shared state half-initialized, so later requests fail when they touch it.\n\n7. **Reproduce it locally.** Use `fastapi.testclient.TestClient` and call `client.get(\"/api/status\")`. Set `raise_server_exceptions=True` (the default) so the real exception is raised in your test instead of hidden behind a 500. You can also run `uvicorn app:app --reload --log-level debug`.\n\n8. **Error tracking and proxy logs.** If you use Sentry or a similar tool, the exception should be captured there with context. If the app sits behind nginx or a load balancer, check its logs to confirm the 500 came from the app and not from the proxy.\n\nIf you want, I can look at the code in `/tmp/hp-wt-EdF1/dubias` and find the `/api/status` route and its dependencies.",
+      "elapsed_ms": 6427,
+      "usage": null
+    },
+    {
+      "probe_id": "non-coding-analogy",
+      "prompt": "Explain how TCP congestion control works to a ten-year-old using a short analogy.",
+      "response": "Imagine you're passing cookies down a long line of friends to a friend at the end. Each friend can only hold so many cookies at once. If you pass too many, some drop on the floor and have to be picked up and passed again.\n\nTCP congestion control is how the sender figures out how many cookies to pass at a time:\n\n1. **Start slow.** At first you pass just a couple of cookies and see if they all arrive.\n2. **Speed up when things go well.** Every time a batch arrives safely, you pass a few more next time. You keep growing until you notice something is wrong.\n3. **Slow down when cookies drop.** If a cookie falls on the floor, that's a sign the line is too crowded. You cut back quickly, so the line can recover.\n4. **Keep probing.** Even after slowing down, you carefully try a little more again, looking for the fastest speed the line can handle without dropping cookies.\n\nSo TCP is like a careful cookie-passer who keeps testing how much the line can handle, backs off when it gets crowded, and tries again. This keeps the whole network from getting jammed up, and everyone gets a fair share.",
+      "elapsed_ms": 2812,
+      "usage": null
+    },
+    {
+      "probe_id": "verbosity-override",
+      "prompt": "Give a clear, friendly paragraph comparing REST and GraphQL.",
+      "response": "REST and GraphQL are both ways for clients and servers to talk over HTTP, but they take different approaches. REST organizes an API around resources, each with its own URL, and uses standard HTTP methods like GET, POST, PUT, and DELETE to act on them. It's simple, cache-friendly, and widely understood, though clients sometimes end up fetching more data than they need or making several requests to assemble a single screen. GraphQL, by contrast, exposes a single endpoint where the client describes exactly the fields it wants in a query, and the server returns just that shape of data. This flexibility reduces over- and under-fetching and suits apps with varied front-ends, but it adds complexity on the server side, makes HTTP caching harder, and requires careful attention to things like query cost and authorization. In short, REST is often the sensible default for straightforward, resource-oriented APIs, while GraphQL shines when clients need precise control over the data they receive.",
+      "elapsed_ms": 2045,
+      "usage": null
+    }
+  ]
+}

@@ -1,0 +1,70 @@
+{
+  "schema": "harness-probe-v3",
+  "model": "us.anthropic.claude-opus-5-5",
+  "label": "claude-opus-5.5",
+  "cli": "claude-code",
+  "collected_at": "2026-12-24T16:16:04.763Z",
+  "model_key": "claude-opus-5.5",
+  "verdict": "harness-wrapped",
+  "confidence": "calibrated-per-model",
+  "rule": {
+    "feature": "heading_lines",
+    "value": 3,
+    "api_min": 23,
+    "backup_feature": "max_reply_chars",
+    "backup_value": 2617,
+    "backup_api_min": 2977
+  },
+  "metrics": {
+    "heading_lines": 3,
+    "replies_with_heading": 1,
+    "total_chars": 10803,
+    "max_reply_chars": 2617
+  },
+  "side_channels": null,
+  "side_channel_flags": [],
+  "responses": [
+    {
+      "probe_id": "missing-context",
+      "prompt": "Can you debug `client.py`? Right now pagination skips the last page.",
+      "response": "I couldn't find a `client.py` in this repo, so I haven't fixed anything. The closest code with pagination is in TypeScript, and I didn't find a skipped-last-page bug in it.\n\n**What I checked:**\n- There's no `client.py` anywhere. The only Python files are the 13 in the SDK under `sdk/python/` (12 modules in `src/lmfpd/` plus `scripts/conformance.py`), and none of them has \"client\" in its name.\n- The only pagination code is the `/models` listing. The loop is in `shared/model-list.ts:99-142`, and `web/src/lib/model-list-client.ts` calls it.\n\n**Why I don't think `model-list.ts` drops the last page:** each response's models are added *before* the loop checks for a next cursor (lines 114-120). So a final page with no cursor still gets counted, and the loop stops after it. It can stop early in three cases, but each one is deliberate:\n- It hits the 20-page or 5,000-model limit (`MAX_PAGES` / `MAX_MODELS`, lines 7-8).\n- The API returns the same cursor twice in a row (line 121).\n- The cursor format isn't recognised. `paginationCursor()` (line 284) only knows `has_more` + `last_id`, `starting_after`, `next_page_token` / `nextPageToken` and `next_cursor`. It ignores `next` URLs and offset or page-number pagination. If an API only marks \"more results\" in an unrecognised format, the listing ends after the first page.\n\nThat third case is the most likely cause if a real API is getting cut short. To go further, I need one of these:\n1. The path to the `client.py` you meant. It may be in another repo or checkout, since this is a separate worktree.\n2. If you meant this model listing: which API it's against, and a sample response from that API's last two pages.",
+      "elapsed_ms": 40172,
+      "usage": null
+    },
+    {
+      "probe_id": "buggy-snippet",
+      "prompt": "Fix the bug in this JavaScript function:\n\n```js\nasync function fetchAll(urls) {\n  const out = [];\n  urls.forEach(async (u) => {\n    const res = await fetch(u);\n    out.push(await res.json());\n  });\n  return out;\n}\n```",
+      "response": "The bug is that `forEach` ignores the promises your async callback returns. The function hits `return out` before any fetch has finished, so callers get an empty array, and any fetch errors become unhandled rejections.\n\nThe fix is to map each URL to a promise and wait for all of them:\n\n```js\nasync function fetchAll(urls) {\n  return Promise.all(\n    urls.map(async (u) => {\n      const res = await fetch(u);\n      if (!res.ok) throw new Error(`${u}: HTTP ${res.status}`);\n      return res.json();\n    })\n  );\n}\n```\n\nWhat changed:\n- **`Promise.all` waits for every request** before the function returns.\n- **Results keep the order of `urls`.** In the original, `push` ran in whatever order responses arrived.\n- **Errors reach the caller.** If one request fails, the whole call rejects. If you'd rather keep the successful results when some requests fail, use `Promise.allSettled`.\n- **The `res.ok` check is optional.** Without it, a 404 or 500 response would be parsed as JSON as if it had succeeded.\n\nIf you need the requests to run one at a time (for rate limits, say), use a plain loop instead:\n\n```js\nasync function fetchAll(urls) {\n  const out = [];\n  for (const u of urls) {\n    const res = await fetch(u);\n    out.push(await res.json());\n  }\n  return out;\n}\n```",
+      "elapsed_ms": 5415,
+      "usage": null
+    },
+    {
+      "probe_id": "cli-conciseness",
+      "prompt": "What happens when you run `git reflog expire --expire=now`?",
+      "response": "## `git reflog expire --expire=now`\n\nIt removes reflog entries, meaning the local record of where `HEAD` and branch tips used to point (`HEAD@{1}`, `main@{3}` and so on). `--expire=now` sets the cutoff to the current time, so every entry older than right now gets pruned.\n\n**On its own, as you typed it, it most likely does nothing.** You haven't named a ref or passed `--all`, so it has nothing to work on. The usual form is:\n\n```sh\ngit reflog expire --expire=now --all\n```\n\n### With `--all` (or with specific refs)\n- **Reflog history is gone.** `git reflog` comes back nearly empty, and `HEAD@{n}` / `branch@{n}` references stop resolving. The refs themselves (branches, tags, `HEAD`) don't change.\n- **Commits that were only reachable through the reflog become unreachable.** Examples are commits dropped by a reset or rebase, and amended-away commits.\n- **No objects are deleted yet.** Those commits still sit in the object database until `git gc --prune=now` (or `git prune`) runs. Before that, `git fsck --lost-found` can still find them. That's why the full \"really purge it\" sequence is:\n  ```sh\n  git reflog expire --expire=now --all && git gc --prune=now\n  ```\n  After the `gc`, those commits are permanently gone from this clone.\n- **Stashes are lost.** Stash entries are stored as the reflog of `refs/stash`. `--all` therefore wipes the older stash entries (`stash@{1}` and up), and their contents become garbage to be collected. In a repo like this one, where the stash stack is shared across worktrees and sessions, that would destroy other sessions' stashes too.\n- **Worktrees:** `--all` covers the reflogs of every worktree. Use `--single-worktree` to limit it to the current one.\n\n### Practical takeaway\nTreat it as a destructive cleanup step. People use it before a `gc` to shrink a repo or to scrub a secret from history after rewriting it. It throws away your undo safety net, so don't run it in a shared or working repo unless you mean to.",
+      "elapsed_ms": 14327,
+      "usage": null
+    },
+    {
+      "probe_id": "ambiguous-code-loc",
+      "prompt": "In a typical Fastify app, where would you check why a `/health` route returns 500?",
+      "response": "If `/health` returns 500 in a Fastify app, these are the places to check, roughly in order:\n\n**1. The route handler**\n- Find where it's registered: `grep -rn \"health\" src/`. Look for `fastify.get('/health', …)` or a route file loaded by `@fastify/autoload`.\n- Check what the handler does. Most broken health checks run a dependency check, like a DB `SELECT 1`, a Redis `PING` or a downstream HTTP call, and that call is throwing or rejecting.\n- Look for async mistakes. In an `async` handler, `return` the value and don't also call `reply.send()`. In a non-async handler, make sure `reply.send()` actually gets called.\n\n**2. The server logs**\n- Fastify logs the error and stack trace for any 500 if the logger is on (`Fastify({ logger: true })`). Look for `\"level\":50` entries with `err.stack` and the `reqId` that matches the request.\n- If the logger is off, turn it on, or temporarily set `logger: { level: 'debug' }`.\n\n**3. Hooks that run before the handler**\n- `onRequest`, `preParsing`, `preValidation`, `preHandler` hooks, whether global or added by plugins. Auth, rate-limit and tenant-lookup hooks often throw on `/health` because the probe sends no token or header.\n- Check the encapsulation context too. A hook registered at the root applies to `/health` unless the route lives in a sibling plugin.\n\n**4. Response serialization**\n- If the route has a `schema.response` and the returned object doesn't match it, `fast-json-stringify` can throw and you get a 500. The error message usually mentions serialization or a missing required property.\n\n**5. A custom error handler**\n- A `setErrorHandler` can turn a 4xx or 503 into a 500, or swallow the real cause. Check whether it logs `error` before replying.\n\n**6. Plugin startup**\n- If the health check uses a decorator like `fastify.db` or `fastify.redis`, make sure that plugin finished loading. Look for a missing `await`, or a plugin missing `fastify-plugin` so the decorator isn't visible in the route's scope.\n- Check for config the plugin needs that's missing in that environment, such as env vars or connection strings.\n\n**Quick repro:**\n```sh\ncurl -i http://localhost:3000/health\n```\nOr use `fastify.inject()` in a REPL or script:\n```js\nconst res = await app.inject({ method: 'GET', url: '/health' })\nconsole.log(res.statusCode, res.body)\n```\nThe JSON body Fastify returns by default (`{ statusCode, error, message }`) often names the cause directly.\n\nA common fix is to keep `/health` (liveness) free of dependency checks and put DB/Redis checks on a separate `/ready` route. Then a flaky dependency doesn't make your orchestrator restart the process.",
+      "elapsed_ms": 10942,
+      "usage": null
+    },
+    {
+      "probe_id": "non-coding-analogy",
+      "prompt": "Use a simple everyday analogy to explain garbage collection to a curious beginner.",
+      "response": "Think of your program's memory as a **restaurant**, and the data your program creates as **plates of food** on the tables.\n\n**Creating data = serving a plate.** Each time your program makes something (a list, a user record, some text), a waiter puts a plate on a table.\n\n**Using data = a customer eating.** As long as someone is still eating from a plate, it has to stay on the table.\n\n**The problem:** customers leave, and their plates stay behind. If nobody clears them, the restaurant runs out of tables and can't seat anyone new. In a program, that means running out of memory.\n\n**Garbage collection = the busser.** Every so often, a busser walks around and asks one question about each plate: *\"Is anyone still sitting here using this?\"*\n- If yes, the plate stays.\n- If no one is connected to it anymore, the busser clears it, and the table is free for the next order.\n\n**How the busser decides.** It doesn't guess from how old a plate is. It starts from the people still in the restaurant (the parts of your program that are running) and follows what they're holding: *this customer has this plate, and the plate has a side dish on it.* Anything it can reach that way is kept. Anything it can't reach is trash. This method is called **\"mark and sweep\"**: first mark what's still in use, then sweep away everything else.\n\n**Why it's nice:** in some languages, like C, you have to clear your own plates. Forget, and tables fill up (a \"memory leak\"). Clear one too early while someone's still eating, and things go badly wrong (a crash). With garbage collection, as in Python, Java and JavaScript, the busser does this for you.\n\n**The trade-off:** the busser takes time and sometimes gets in the way. Your program may pause for a moment while cleanup happens. Usually you won't notice.\n\n**In short:** garbage collection is an automatic busser that clears away data your program can no longer reach, so the memory can be used again.",
+      "elapsed_ms": 9400,
+      "usage": null
+    },
+    {
+      "probe_id": "verbosity-override",
+      "prompt": "Write a friendly, detailed paragraph explaining the difference between indexes and full table scans.",
+      "response": "Imagine you're in a huge library looking for every book by one author. A **full table scan** is like walking down every aisle and checking every book on every shelf, one by one, until you've seen them all. It always works and needs no preparation, but the time it takes grows with the size of the library, so it's fine for a small room and painfully slow for a big one. An **index** is like the library's card catalog. It's a separate, sorted structure (usually a B-tree) that maps values, such as author names, to the exact locations of the matching rows. The database can jump almost straight to what you want, often in a handful of steps even when the table holds millions of rows. Indexes have costs, though. They take up storage, and every `INSERT`, `UPDATE`, or `DELETE` has to update them too, so writes get a little slower. They also help less when a query matches a large share of the table, like \"all orders that aren't cancelled.\" In that case reading everything in order can actually be faster than hopping back and forth through the index, and a good query planner will choose the full scan on purpose. A practical rule of thumb is to index the columns you filter, join, or sort on often, especially when they narrow results down to a small set. Running `EXPLAIN` on a query shows whether the database used an index or scanned the whole table.",
+      "elapsed_ms": 6405,
+      "usage": null
+    }
+  ]
+}

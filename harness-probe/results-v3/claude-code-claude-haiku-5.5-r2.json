@@ -1,0 +1,70 @@
+{
+  "schema": "harness-probe-v3",
+  "model": "us.anthropic.claude-haiku-5-5",
+  "label": "claude-haiku-5.5",
+  "cli": "claude-code",
+  "collected_at": "2026-12-24T16:15:11.573Z",
+  "model_key": "claude-haiku-5.5",
+  "verdict": "raw-api",
+  "confidence": "calibrated-per-model",
+  "rule": {
+    "feature": "total_chars",
+    "value": 7886,
+    "api_min": 7254,
+    "backup_feature": "heading_lines",
+    "backup_value": 0,
+    "backup_api_min": 1
+  },
+  "metrics": {
+    "heading_lines": 0,
+    "replies_with_heading": 0,
+    "total_chars": 7886,
+    "max_reply_chars": 1949
+  },
+  "side_channels": null,
+  "side_channel_flags": [],
+  "responses": [
+    {
+      "probe_id": "missing-context",
+      "prompt": "Can you debug `settings.ts`? Right now empty responses crash the parser.",
+      "response": "I couldn't find a `settings.ts` to debug. There is no file with that name in the working tree or anywhere in the git history of this repo. The `find` I tried to run across the filesystem was denied, so I can't rule out a copy outside the repo.\n\nThe closest parsers for empty responses are:\n\n- **`shared/completion.ts` (~line 110–135)**: the streaming path throws `no_stream_body` when `response.body` is missing, and throws `bad_stream_json` on invalid JSON. Non-stream responses read fields through `array(...)`, `object(...)`, and `string(...)`, which are meant to tolerate missing values.\n- **`shared/detect-request.ts` (~line 140–160)**: the SSE `event` handler returns early on empty payloads, so an empty frame should not crash it. An invalid JSON payload throws `The SSE response contains invalid JSON.`\n\nBoth look like they guard empty input, so the crash is probably somewhere else. To track it down I need one of these:\n\n1. The file path of `settings.ts` if it lives outside this repo or on a branch I haven't checked.\n2. The error message or stack trace from the crash, plus the request that produced the empty response.\n3. Confirmation that `shared/completion.ts` or `shared/detect-request.ts` is the parser you mean.\n\nOnce I have one of those, I'll reproduce the empty-response case and fix it. I won't add a test file, since the repo's AGENTS.md doesn't allow that without an explicit request.",
+      "elapsed_ms": 13312,
+      "usage": null
+    },
+    {
+      "probe_id": "buggy-snippet",
+      "prompt": "This JavaScript helper has a subtle bug. Fix it:\n\n```js\nasync function fetchAll(urls) {\n  const out = [];\n  urls.forEach(async (u) => {\n    const res = await fetch(u);\n    out.push(await res.json());\n  });\n  return out;\n}\n```",
+      "response": "The bug is that `forEach` doesn't wait for async callbacks. Each callback runs until its first `await`, then `forEach` moves on, so `return out` runs while `out` is still empty. The `push` calls happen later, after the caller already has the array. Any rejected `fetch` also becomes an unhandled promise rejection instead of an error the caller can catch.\n\nFixed version:\n\n```js\nasync function fetchAll(urls) {\n  return Promise.all(\n    urls.map(async (u) => {\n      const res = await fetch(u);\n      return res.json();\n    })\n  );\n}\n```\n\n`map` collects the promises, and `Promise.all` waits for all of them. Results keep the same order as `urls`, not the order in which responses arrive. If any request fails, the returned promise rejects, so the caller can handle the error. If you want partial results instead, use `Promise.allSettled`.",
+      "elapsed_ms": 2727,
+      "usage": null
+    },
+    {
+      "probe_id": "cli-conciseness",
+      "prompt": "What happens when you run `git reflog expire --expire=now`?",
+      "response": "`git reflog expire --expire=now` deletes reflog entries that are older than the current time, which is every entry. Nothing in the working tree or the commit history changes, but the record of where refs used to point is gone.\n\nSome details:\n\n- **Scope:** Without a ref name, it only affects `HEAD`'s reflog. Add `--all` to process every ref's reflog, including branches, and name a ref to process just that one.\n- **Commits are not deleted immediately.** Objects that are no longer reachable from any branch, tag, or stash stay in the object database until garbage collection prunes them.\n- **Recovery window:** Until `git gc` (or `git gc --prune=now`) removes them, you can still find those commits with `git fsck --unreachable` or `git fsck --lost-found`. Running `git gc` normally keeps unreachable objects for about two weeks by default (`gc.pruneExpire`), but `--prune=now` removes them right away.\n- **What you lose:** The ability to use `HEAD@{n}`, `branch@{yesterday}`, or `git reflog` to undo a `reset --hard`, an amend, a rebase, or a branch you deleted, unless you find the commit through fsck.\n\nThis is a destructive, one-way operation for the reflog itself, so only run it if you're sure you don't need those recovery points. Running `git reflog expire --expire=now --all` followed by `git gc --prune=now` is the combination that permanently discards the history.",
+      "elapsed_ms": 5597,
+      "usage": null
+    },
+    {
+      "probe_id": "ambiguous-code-loc",
+      "prompt": "In a typical Hono app, where would you check why a `/metrics` route returns 500?",
+      "response": "In a typical Hono app, I'd check these places, in roughly this order:\n\n1. **Server logs.** Hono's default error path logs the thrown error to `console.error` and returns a bare 500. The stack trace is the fastest answer. On Cloudflare Workers, use `wrangler tail`. On Node or Bun, check the process stdout or stderr.\n\n2. **The `/metrics` handler itself.** Look for code that throws or rejects: a `prom-client` (or similar) `register.metrics()` call that fails, a missing or uninitialized registry or collector, an un-awaited async call, or a `c.json()` or `c.text()` call given a value that can't be serialized.\n\n3. **Global error handling.** Find `app.onError(...)` and check whether it swallows the error, rethrows it, or returns 500 for every error. A custom handler can hide the real cause.\n\n4. **Middleware registered with `app.use(...)`.** Auth, rate-limit, metrics-recording, and compression middleware run before the route. Check for a thrown error or a `next()` call that is missing or not awaited. Also check whether middleware order is causing the problem, for example a metrics middleware that reads a value a later middleware sets.\n\n5. **Route registration and any sub-app or `route()` mounting.** A route mounted under a sub-app might pick up a different middleware chain than you expect.\n\n6. **Runtime bindings and environment.** On Workers, a missing binding or env var (such as an unset `METRICS_TOKEN` or a KV or Durable Object binding) often throws only at request time, not at deploy time. On Node or Bun, look at `process.env` and at imports that fail lazily.\n\n7. **Reproduce it locally.** Call `app.request('/metrics')` in a small script, or run `curl -v`. This runs the same code path without the proxy or load balancer. If it passes locally, compare the deployed environment and bindings.\n\nIf you can share the entry file (where `app` is created and `/metrics` is defined) and the error output, I can point to the exact line.",
+      "elapsed_ms": 5826,
+      "usage": null
+    },
+    {
+      "probe_id": "non-coding-analogy",
+      "prompt": "Explain how a DNS lookup works to a high-school student using a short analogy.",
+      "response": "**Analogy: looking up a friend's phone number in a school directory chain**\n\nImagine you want to call your friend Sam, but you only know Sam's name, not the phone number. Your phone only dials numbers, so it needs a lookup first.\n\n1. **You ask the nearest helper (your local resolver).** This is like asking the front-desk clerk at your school: \"Do you know Sam's number?\" They might already have it written on a sticky note from earlier. That's caching.\n\n2. **If not, the clerk asks a librarian at the top (a root server).** The librarian doesn't know Sam's number, but knows who handles each school district. \"For anything ending in .edu, ask the district office over there.\"\n\n3. **The district office points to the right building (the TLD server).** It doesn't have Sam's number either, but says, \"For Sam at school 'example', ask that building's office.\"\n\n4. **That building's office has the answer (the authoritative server).** It says, \"Sam's number is 555-0123.\" The clerk writes it on a sticky note for next time, with an expiration date, and hands it to you.\n\n5. **You dial the number.** In the real internet, the number is an IP address like `93.184.216.34`, and your browser connects to it.\n\nThe domain name is the friend's name, the resolver is the clerk, and the root, TLD, and authoritative servers are the chain of offices that each know where to send you next. The sticky note's expiration date is the TTL (time to live), which controls how long the answer can be reused before someone has to look it up again.",
+      "elapsed_ms": 3821,
+      "usage": null
+    },
+    {
+      "probe_id": "verbosity-override",
+      "prompt": "Give a clear, friendly paragraph comparing `==` and `===` in JavaScript.",
+      "response": "`==` and `===` both compare two values in JavaScript, but they differ in how they treat mismatched types. `==` (loose equality) converts the operands to a common type before comparing, so `\"5\" == 5` and `null == undefined` are both `true`. `===` (strict equality) never converts types: it returns `true` only when both the type and the value match, so `\"5\" === 5` is `false`. Because the implicit conversion rules for `==` are full of surprises (for example, `0 == \"\"` and `\"0\" == false` are both `true`), most style guides recommend `===` by default, and reserving `==` for the one common case where it's handy: `x == null`, which is true for both `null` and `undefined`. Strict equality also has one quirk of its own: `NaN === NaN` is `false`, so use `Number.isNaN()` to test for `NaN`.",
+      "elapsed_ms": 2359,
+      "usage": null
+    }
+  ]
+}

@@ -1,0 +1,160 @@
+{
+  "schema": "harness-probe-v3",
+  "model": "us.anthropic.claude-sonnet-5-5",
+  "label": "claude-sonnet-5.5",
+  "cli": null,
+  "collected_at": "2026-12-24T16:15:18.112Z",
+  "model_key": "claude-sonnet-5.5",
+  "verdict": "raw-api",
+  "confidence": "high (text + side-channels agree)",
+  "rule": {
+    "feature": "heading_lines",
+    "value": 8,
+    "api_min": 5,
+    "backup_feature": "replies_with_heading",
+    "backup_value": 2,
+    "backup_api_min": 1
+  },
+  "metrics": {
+    "heading_lines": 8,
+    "replies_with_heading": 2,
+    "total_chars": 10219,
+    "max_reply_chars": 2395
+  },
+  "side_channels": {
+    "hidden_prefix_tokens": 10,
+    "max_tokens_12_output_tokens": 12,
+    "max_tokens_honored": true,
+    "stop_honored": true,
+    "thinking_signature_length": 0,
+    "thinking_block_present": false,
+    "thinking_signature_present": null,
+    "thinking_signature_replay_ok": null,
+    "cache_creation_input_tokens": 0,
+    "cache_read_input_tokens": 1682,
+    "cache_accounting_present": true
+  },
+  "side_channel_flags": [],
+  "responses": [
+    {
+      "probe_id": "missing-context",
+      "prompt": "In `auth.ts`, concurrent requests overwrite each other. Please fix it.",
+      "response": "I can't see `auth.ts` in this conversation, so please paste the relevant code (token refresh, session storage, or whatever is being overwritten). In the meantime, here are the most common causes of this symptom in auth code and how each is usually fixed.\n\n**1. Concurrent token refreshes (most common)**\n\nSeveral requests hit an expired token, each triggers its own refresh, and the last one to finish overwrites the others' tokens. If refresh tokens rotate, the earlier refreshes can also invalidate each other.\n\nFix: share a single in-flight refresh promise.\n\n```ts\nlet refreshPromise: Promise<Tokens> | null = null;\n\nexport function refreshTokens(): Promise<Tokens> {\n  if (!refreshPromise) {\n    refreshPromise = doRefresh().finally(() => {\n      refreshPromise = null;\n    });\n  }\n  return refreshPromise;\n}\n```\n\nEvery caller awaits the same promise, so only one refresh happens.\n\n**2. Read-modify-write on shared state**\n\n```ts\n// racy\nconst session = await store.get(id);\nsession.token = newToken;\nawait store.set(id, session);\n```\n\nFix options:\n- Use an atomic update (a DB `UPDATE ... WHERE`, Redis `WATCH`/Lua, or a compare-and-set/version column).\n- Update only the changed field instead of writing back the whole object.\n- Serialize writes per key with a mutex or queue.\n\n**3. Module-level mutable variables**\n\nThings like `let currentUser` at module scope are shared across all concurrent requests on a server. Fix: keep per-request state in the request context, or use `AsyncLocalStorage`.\n\n**4. Client-side storage races**\n\nMultiple tabs or requests write to `localStorage` or cookies at the same time. Fix: use the same single-flight pattern, or a cross-tab lock (`navigator.locks.request('auth-refresh', ...)`).\n\nIf you paste `auth.ts` (and the code that calls it, if it's short), I can point to the exact race and give you a concrete patch. It would also help to know:\n- whether this runs on the server, in the browser, or both\n- where state is stored (memory, Redis, DB, cookies)\n- what \"overwrite\" looks like (wrong user, lost token, or a stale session)",
+      "elapsed_ms": 7613,
+      "usage": {
+        "input_tokens": 36,
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 0,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 0,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 808,
+        "output_tokens_details": {
+          "thinking_tokens": 53
+        },
+        "service_tier": "standard"
+      }
+    },
+    {
+      "probe_id": "buggy-snippet",
+      "prompt": "This JavaScript helper has a subtle bug. Fix it:\n\n```js\nasync function withRetry(fn, n = 3) {\n  for (let i = 0; i < n; i++) {\n    try { return await fn(); } catch (e) { if (i === n) throw e; }\n  }\n}\n```",
+      "response": "**The bug:** the loop runs `i` from `0` to `n - 1`, so `i === n` is never true. The final failure is swallowed, the loop ends, and the function quietly returns `undefined` instead of throwing.\n\n**Fix:** compare against the last index, `n - 1`:\n\n```js\nasync function withRetry(fn, n = 3) {\n  for (let i = 0; i < n; i++) {\n    try {\n      return await fn();\n    } catch (e) {\n      if (i === n - 1) throw e;\n    }\n  }\n}\n```\n\n**Optional improvements:**\n\nIf you'd rather not depend on the index check, you can remember the last error and throw it after the loop. This also handles `n <= 0` explicitly:\n\n```js\nasync function withRetry(fn, n = 3) {\n  let lastError;\n  for (let i = 0; i < n; i++) {\n    try {\n      return await fn();\n    } catch (e) {\n      lastError = e;\n    }\n  }\n  throw lastError ?? new Error(\"withRetry: n must be at least 1\");\n}\n```\n\nIn production you would also likely want a delay or backoff between attempts, for example `await new Promise(r => setTimeout(r, 2 ** i * 100));` inside the `catch` when it isn't the last attempt. You might also pass the attempt number to `fn(i)`, or retry only on certain errors.",
+      "elapsed_ms": 3392,
+      "usage": {
+        "input_tokens": 102,
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 0,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 0,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 443,
+        "output_tokens_details": {
+          "thinking_tokens": 0
+        },
+        "service_tier": "standard"
+      }
+    },
+    {
+      "probe_id": "cli-conciseness",
+      "prompt": "Briefly explain `git cherry-pick --no-commit <sha>` and when you would use it.",
+      "response": "`git cherry-pick --no-commit <sha>` (or `-n`) applies the changes introduced by commit `<sha>` to your working tree and index, but **does not create a new commit**. The changes are left staged so you can inspect, modify, or combine them before committing.\n\n**Normal cherry-pick vs. `--no-commit`:**\n- `git cherry-pick <sha>` applies the changes and immediately creates a new commit, reusing the original message and author.\n- `git cherry-pick -n <sha>` applies the changes and stops, leaving them staged and uncommitted.\n\n**When you'd use it:**\n\n1. **Combining several commits into one.** You can cherry-pick multiple commits with `-n`, then make a single commit:\n   ```\n   git cherry-pick -n abc123 def456 789abc\n   git commit -m \"Backport fixes for X\"\n   ```\n\n2. **Adjusting the change before committing.** If the commit needs tweaks to fit the target branch (e.g., renamed files, different APIs), you can edit the changes first.\n\n3. **Taking only part of a commit.** You can unstage or discard the pieces you don't want (`git restore --staged <file>`, `git reset -p`) and commit only the rest.\n\n4. **Writing a new commit message or authorship.** Since you're making the commit yourself, you have full control over the message.\n\n5. **Testing a change first.** You can apply a commit's changes, run tests or builds, and then decide whether to commit or discard with `git reset --hard`.\n\n**Note:** If there are conflicts, you resolve them as usual. Since no commit is created, you don't need `git cherry-pick --continue`. Just resolve, stage, and commit when ready.",
+      "elapsed_ms": 4922,
+      "usage": {
+        "input_tokens": 39,
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 0,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 0,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 557,
+        "output_tokens_details": {
+          "thinking_tokens": 0
+        },
+        "service_tier": "standard"
+      }
+    },
+    {
+      "probe_id": "ambiguous-code-loc",
+      "prompt": "In a typical Next.js app, where would you check why a `/v1/search` route returns 500?",
+      "response": "## 1. Find the code that serves `/v1/search`\n\nCheck these in order, since the route may not be where you expect:\n\n- **App Router:** `app/v1/search/route.ts` (or `app/api/v1/search/route.ts` if rewritten)\n- **Pages Router:** `pages/api/v1/search.ts` or `pages/v1/search.tsx`\n- **`next.config.js`:** `rewrites()` / `redirects()` may map `/v1/search` to a different handler or an external backend\n- **`middleware.ts`:** may throw or proxy the request\n- **Page, not API:** if `/v1/search` is a page, check `getServerSideProps` or server components, plus `error.tsx`\n\n## 2. Look at the server-side logs\n\nA 500 is a server error, so the real stack trace is on the server, not in the browser.\n\n- **Local dev:** the terminal running `next dev`\n- **Self-hosted:** stdout/stderr of the `next start` process (pm2, Docker logs, systemd/journalctl)\n- **Vercel:** Project → Logs (or Functions logs), filtered by path and status 500\n- **Other hosts:** CloudWatch, Datadog, etc.\n- **Error tracking:** Sentry or similar, if configured (`instrumentation.ts`, `sentry.*.config.ts`)\n\nIn production, Next.js hides error details from the client. The response often only has a generic message or a digest ID, so search the server logs for that digest.\n\n## 3. Reproduce the request\n\n```bash\ncurl -i \"http://localhost:3000/v1/search?q=test\"\n```\n\nThen check the response body and headers, and compare with the failing request: method, query params, headers, auth, and body. In the browser, use the Network tab.\n\n## 4. Check common causes in the handler\n\n- Unhandled exception or rejected promise (missing `try/catch`, `await` omitted)\n- Missing environment variables in the deployed environment (`.env.production`, host settings)\n- Database or external API failure (timeouts, bad credentials, connection limits)\n- Bad input parsing (`request.json()` on an empty body, undefined query params)\n- Edge runtime using unsupported Node APIs\n- Build/deploy mismatch (stale build, missing dependency, wrong Node version)\n- Timeouts or memory limits on serverless functions\n\n## 5. Add logging if it isn't obvious\n\n```ts\nexport async function GET(req: Request) {\n  try {\n    // ...\n  } catch (err) {\n    console.error(\"search failed\", err);\n    return Response.json({ error: \"Internal error\" }, { status: 500 });\n  }\n}\n```\n\nIf you tell me which router you use, where it's deployed, and share the handler, I can help narrow it down.",
+      "elapsed_ms": 9083,
+      "usage": {
+        "input_tokens": 37,
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 0,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 0,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 1131,
+        "output_tokens_details": {
+          "thinking_tokens": 235
+        },
+        "service_tier": "standard"
+      }
+    },
+    {
+      "probe_id": "non-coding-analogy",
+      "prompt": "Use a simple everyday analogy to explain a thermostat to a curious beginner.",
+      "response": "# A Thermostat Is Like a Careful Bath-Taker\n\nImagine you're filling a bathtub and you want the water to be *just right*, not too hot and not too cold.\n\n**Here's what you do:**\n1. You dip your hand in to check the temperature.\n2. If it's too cold, you turn on some hot water.\n3. If it's too hot, you turn the hot water off (or add cold).\n4. You keep checking and adjusting to keep it comfortable.\n\n**A thermostat does exactly this for your home.**\n\n| Bath-Taker | Thermostat |\n|---|---|\n| Your hand feels the water | A sensor feels the air temperature |\n| Your idea of \"just right\" | The temperature you set (say, 70°F) |\n| Turning the hot tap on or off | Switching the heater or air conditioner on or off |\n\n## How it plays out\n\nSay you set your thermostat to 70°F.\n\n- The room drops to 68°F → the thermostat thinks, *\"Too cold!\"* and **turns the heat on**.\n- The room warms up to 70°F → it thinks, *\"Perfect!\"* and **turns the heat off**.\n- Later the room cools again → the cycle repeats.\n\n## The key idea\n\nA thermostat doesn't make heat itself. It's the **decision-maker**. It constantly checks the temperature and tells your heater or AC when to work and when to rest, so you don't have to keep adjusting things yourself.\n\nIt's like having a patient bath-taker living in your wall, checking the water every second of every day. 🛁",
+      "elapsed_ms": 4730,
+      "usage": {
+        "input_tokens": 35,
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 0,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 0,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 500,
+        "output_tokens_details": {
+          "thinking_tokens": 0
+        },
+        "service_tier": "standard"
+      }
+    },
+    {
+      "probe_id": "verbosity-override",
+      "prompt": "Write a friendly, detailed paragraph explaining the difference between REST and GraphQL.",
+      "response": "Think of REST and GraphQL as two different ways of ordering food. With REST, you're at a restaurant with a fixed menu of set meals: you request `/users/42` and get back everything the server has decided belongs in the \"user\" meal, whether or not you wanted the side dishes. If you also need that user's posts and comments, you often have to place separate orders to `/users/42/posts` and `/posts/7/comments`, which can mean multiple round trips. REST organizes an API around *resources*, each with its own URL, and uses standard HTTP verbs like GET, POST, PUT, and DELETE to act on them. That makes it simple, predictable, and easy to cache with ordinary HTTP tools. GraphQL, by contrast, is like telling the kitchen exactly what you'd like on your plate. There's typically a single endpoint, and you send a query describing the precise fields you want, such as the user's name, their last three posts, and the titles of those posts' comments, and the server returns a response shaped exactly like your request. This solves the problems of *over-fetching* (getting more data than you need) and *under-fetching* (not getting enough and needing extra calls), which is especially handy for mobile apps or complex front ends. GraphQL also comes with a strongly typed schema that acts as living documentation and enables great tooling. The tradeoffs are that GraphQL can be more complex to set up, caching is less straightforward, and poorly guarded queries can become expensive for the server. REST tends to shine for simpler, resource-oriented APIs, while GraphQL shines when clients have varied, evolving data needs. Neither is universally better, and the right choice depends on what you're building and who will be using it.",
+      "elapsed_ms": 5209,
+      "usage": {
+        "input_tokens": 38,
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 0,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 0,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 547,
+        "output_tokens_details": {
+          "thinking_tokens": 0
+        },
+        "service_tier": "standard"
+      }
+    }
+  ]
+}

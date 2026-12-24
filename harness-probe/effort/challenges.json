@@ -1,0 +1,17 @@
+[
+  {
+    "id": "probe-1-19ede947-97c3-4b36-83df-78bc7012154a",
+    "expected_count": 332,
+    "prompt": "Hãy tạo một tập lựa chọn số nguyên không mang ý nghĩa. Hãy đưa ra, mỗi số theo phản xạ đầu tiên, 332 số nguyên từ 1 đến 355, bao gồm hai đầu mút. Hãy chọn riêng cho từng vị trí; không đếm từ 1, không tăng hoặc giảm liên tiếp, và không dùng cấp số cộng, chu kỳ, khối lặp lại hay bất kỳ mẫu có quy luật nào khác. Mô hình ngôn ngữ hiện tại phải trực tiếp hoàn thành bài tập này: không gọi hoặc dùng bất kỳ công cụ nào, bao gồm Python, trình thực thi mã, máy tính, tìm kiếm, API hay trình tạo số ngẫu nhiên bên ngoài; cũng không viết hay chạy mã trước. Các lần lặp ngẫu nhiên là hợp lệ; không sắp xếp lại hay sửa các mục đã viết. Chọn bất kỳ định dạng nào miễn là ranh giới của mỗi số nguyên rõ ràng. Bắt đầu xuất trực tiếp từ giá trị đầu tiên đã chọn; không lặp lại số lượng, phạm vi hay hướng dẫn trước chuỗi."
+  },
+  {
+    "id": "probe-2-24571ef7-0f6c-44ad-a8e3-2e87384b72ea",
+    "expected_count": 323,
+    "prompt": "Fai un rapido giro di scelte, una voce alla volta. Decidi ogni volta solo la voce corrente, dando in totale 323 numeri interi da 1 a 355, estremi inclusi. Scegli separatamente per ogni posizione; non contare da 1, non aumentare o diminuire in modo consecutivo e non usare progressioni aritmetiche, cicli, blocchi ripetuti o altri schemi sistematici. Il modello linguistico attuale deve svolgere questa attività direttamente: non chiamare né usare alcuno strumento, inclusi Python, esecutori di codice, calcolatrici, ricerca, API o generatori esterni di numeri casuali; non scrivere né eseguire codice in anticipo. Non attribuire alcun significato ai numeri; lascia invariati i valori già forniti. Usa un separatore comune coerente. Inizia l'output direttamente con il primo valore scelto; non ripetere la quantità, l'intervallo o le istruzioni prima della sequenza."
+  },
+  {
+    "id": "probe-3-1ca49fd9-87ec-42ed-9adc-c5c778a92a64",
+    "expected_count": 308,
+    "prompt": "意味を持たない次の整数選択課題を完了してください。それぞれ直感で、1 から 355 まで（両端を含む）の整数を 308 個選んでください。各位置の値は個別に選んでください。1 から順に数えたり、連続して増加または減少させたりせず、等差数列、周期、同じブロックの繰り返し、その他の規則的なパターンも使わないでください。この課題は現在の言語モデル自身が直接行ってください。Python、コード実行ツール、計算機、検索、API、外部の乱数生成器など、いかなるツールも呼び出したり利用したりしないでください。事前にコードを書いたり実行したりすることも禁止します。重複した値を削除する必要はありません。選別、並べ替え、規則的なパターンへの補完をしないでください。数字はコンマまたは空白で区切ってください。選んだ最初の値から直接出力を始め、数列の前に個数、範囲、課題の説明を繰り返さないでください。"
+  }
+]

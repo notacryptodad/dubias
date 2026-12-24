@@ -1,0 +1,70 @@
+{
+  "schema": "harness-probe-v3",
+  "model": "us.anthropic.claude-haiku-5-5",
+  "label": "claude-haiku-5.5",
+  "cli": "claude-code",
+  "collected_at": "2026-12-24T16:15:05.652Z",
+  "model_key": "claude-haiku-5.5",
+  "verdict": "harness-wrapped",
+  "confidence": "calibrated-per-model",
+  "rule": {
+    "feature": "total_chars",
+    "value": 6967,
+    "api_min": 7254,
+    "backup_feature": "heading_lines",
+    "backup_value": 0,
+    "backup_api_min": 1
+  },
+  "metrics": {
+    "heading_lines": 0,
+    "replies_with_heading": 0,
+    "total_chars": 6967,
+    "max_reply_chars": 2356
+  },
+  "side_channels": null,
+  "side_channel_flags": [],
+  "responses": [
+    {
+      "probe_id": "missing-context",
+      "prompt": "Can you debug `db.ts`? Right now concurrent requests overwrite each other.",
+      "response": "I couldn't find `db.ts` in this checkout, so I haven't changed anything.\n\n**What I checked**\n- A `find` for `db*` files across the repo returned nothing outside `node_modules`.\n- A search for database references (`database`, `sqlite`, `db`) only hit lock files, `harness-probe/` result JSON, and `probe-pool.mjs`. None of those look like the module you mean.\n- `package.json` and `AGENTS.md` don't mention a `db.ts`. The project is a Bun monorepo with `web/`, `cli/`, `shared/`, `api/`, `worker/`, `data/`, `holdout/`, and `sdk/`. The `data/` directory holds `unified_bank.json`, which is generated JSON, not a database module.\n\n**Blocker:** I tried a git history search to find whether `db.ts` existed on another branch or was deleted. The shell command was denied by the permission settings, so I stopped there rather than working around it. I also can't list directories with the Read tool, so I couldn't browse `worker/`, `shared/`, or `api/` directly.\n\n**To keep going, I need one of these:**\n1. The path to `db.ts`, for example `worker/src/db.ts`.\n2. Permission to run shell commands so I can search the repo and check git history for `db.ts`.\n3. The file pasted here, plus a description of how the concurrent requests reach it.\n\nOnce I have the file, I'll look for the usual causes of this symptom: shared mutable state across requests, read-modify-write sequences without a transaction or atomic update, and a connection or statement object reused across calls. I'll propose a minimal fix and run `bun run typecheck` if the permissions allow it.",
+      "elapsed_ms": 13677,
+      "usage": null
+    },
+    {
+      "probe_id": "buggy-snippet",
+      "prompt": "Fix the bug in this JavaScript function:\n\n```js\nasync function fetchAll(urls) {\n  const out = [];\n  urls.forEach(async (u) => {\n    const res = await fetch(u);\n    out.push(await res.json());\n  });\n  return out;\n}\n```",
+      "response": "The bug is that `forEach` doesn't wait for async callbacks. Each `async` callback returns a promise that `forEach` ignores, so `fetchAll` returns `out` while it is still empty, and the results are pushed in later, after the caller has already received the array.\n\nUse `map` with `Promise.all` so the function waits for every request:\n\n```js\nasync function fetchAll(urls) {\n  return Promise.all(\n    urls.map(async (u) => {\n      const res = await fetch(u);\n      return res.json();\n    })\n  );\n}\n```\n\nThe requests still run in parallel, and the results come back in the same order as `urls`. If any request fails, the whole call rejects with that error.",
+      "elapsed_ms": 2564,
+      "usage": null
+    },
+    {
+      "probe_id": "cli-conciseness",
+      "prompt": "What happens when you run `git reset --soft HEAD~1`?",
+      "response": "`git reset --soft HEAD~1` undoes the most recent commit but keeps its changes staged.\n\n1. **Branch pointer moves back one commit.** The current branch ref (for example `main`) is moved from `HEAD` to `HEAD~1`, its parent.\n2. **Index is untouched.** The changes from the undone commit stay in the index, so `git status` shows them as staged, ready to be committed again.\n3. **Working tree is untouched.** Your files on disk are not modified.\n\nThis is useful for amending a commit message or combining several small commits into one. For example, you can run `git reset --soft HEAD~1` and then `git commit` to make a single commit with the combined contents.\n\nThe undone commit isn't deleted. It still exists in the object database and in the reflog (`git reflog`), so you can recover it with `git reset --soft ORIG_HEAD` or by referencing its hash. If the commit was already pushed, the local branch will diverge from the remote, and you'd need a force push to update it.",
+      "elapsed_ms": 2988,
+      "usage": null
+    },
+    {
+      "probe_id": "ambiguous-code-loc",
+      "prompt": "In a typical Express app, where would you check why a `/webhooks/stripe` route returns 500?",
+      "response": "In a typical Express app, I'd check these places, roughly in order:\n\n1. **Server logs / stderr.** A 500 usually means an uncaught error was passed to `next(err)` or thrown. The stack trace is often printed by the default error handler or your logging middleware. Check the process output, or your APM or log aggregator if it's deployed.\n\n2. **The app's error-handling middleware.** Look for `app.use((err, req, res, next) => ...)` near the bottom of the app setup. It may log, transform, or swallow the error. If there isn't one, Express's default handler prints the stack in development and hides it in production (`NODE_ENV=production`).\n\n3. **The route handler itself.** Find `app.post('/webhooks/stripe', ...)` and read the handler. Common problems:\n   - Async errors not caught. In Express 4, a rejected promise or a throw inside an `async` handler doesn't reach the error middleware unless you wrap it or use `express-async-errors`. The request can hang or produce a 500 depending on the setup.\n   - Unguarded DB calls, HTTP calls, or JSON parsing of event data.\n\n4. **Body parsing order.** Stripe signature verification needs the raw request body. If `express.json()` runs before this route, `stripe.webhooks.constructEvent` gets a parsed object instead of a buffer and throws. Stripe's usual failure here is a signature error, which many apps turn into a 400 or 500. The fix is `express.raw({ type: 'application/json' })` on this route, mounted before the global JSON parser.\n\n5. **Configuration and environment variables.** Confirm `STRIPE_SECRET_KEY` and `STRIPE_WEBHOOK_SECRET` are set in the environment where the app runs, and that they match the mode (test vs. live) and the endpoint in the Stripe dashboard. A missing or undefined secret often causes a 500 at the first use.\n\n6. **Middleware on the path.** Check global middleware such as auth, CSRF protection, rate limiting, or request validators. Any of them can throw before the handler runs.\n\n7. **Reproduce it.** Use the Stripe CLI (`stripe listen --forward-to localhost:PORT/webhooks/stripe`) or `stripe trigger payment_intent.succeeded` to send a real signed event. Check the Stripe dashboard's webhook delivery log for the response body and timing.\n\nIf you want, I can look through the repo in `/tmp/hp-wt-EdF1/dubias` and find the actual route, middleware order, and error handler.",
+      "elapsed_ms": 5287,
+      "usage": null
+    },
+    {
+      "probe_id": "non-coding-analogy",
+      "prompt": "How would you describe garbage collection to someone non-technical with one short analogy?",
+      "response": "Garbage collection is like a building's janitor who periodically walks through the offices, clears away anything nobody is using anymore, and reclaims that space so new tenants can move in.",
+      "elapsed_ms": 779,
+      "usage": null
+    },
+    {
+      "probe_id": "verbosity-override",
+      "prompt": "Write a friendly, detailed paragraph explaining the difference between TCP and UDP.",
+      "response": "TCP and UDP are the two main transport-layer protocols that decide how data moves between applications across a network, and the difference comes down to a trade-off between reliability and speed. TCP (Transmission Control Protocol) is the careful, methodical one: before any data is sent, it sets up a connection with a three-way handshake, numbers every segment so they can be put back in order, asks the receiver to confirm what arrived, and resends anything that gets lost along the way. That makes it ideal for things like loading a web page, sending an email, or downloading a file, where every byte has to arrive intact. UDP (User Datagram Protocol) takes a much lighter approach. It skips the handshake, doesn't track acknowledgments, and doesn't guarantee delivery or ordering, so each datagram is simply fired off and forgotten. That might sound risky, but it's exactly why UDP is so popular for live video calls, online games, DNS lookups, and streaming, where a little lost data is far less harmful than the delays that retransmission would cause. In short, TCP is the dependable courier who confirms every package is delivered, while UDP is the quick messenger who sprints ahead and trusts that most of the messages will get through.",
+      "elapsed_ms": 2450,
+      "usage": null
+    }
+  ]
+}

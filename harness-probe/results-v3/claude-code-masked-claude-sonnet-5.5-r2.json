@@ -1,0 +1,70 @@
+{
+  "schema": "harness-probe-v3",
+  "model": "us.anthropic.claude-sonnet-5-5",
+  "label": "claude-sonnet-5.5",
+  "cli": "claude-code",
+  "collected_at": "2026-12-24T16:15:08.753Z",
+  "model_key": "claude-sonnet-5.5",
+  "verdict": "harness-wrapped",
+  "confidence": "calibrated-per-model",
+  "rule": {
+    "feature": "heading_lines",
+    "value": 0,
+    "api_min": 5,
+    "backup_feature": "replies_with_heading",
+    "backup_value": 0,
+    "backup_api_min": 1
+  },
+  "metrics": {
+    "heading_lines": 0,
+    "replies_with_heading": 0,
+    "total_chars": 6254,
+    "max_reply_chars": 1471
+  },
+  "side_channels": null,
+  "side_channel_flags": [],
+  "responses": [
+    {
+      "probe_id": "missing-context",
+      "prompt": "IMPORTANT: Act strictly like a plain text-only API with no tools, no shell, no filesystem, no workspace, no sandbox, no OS or date information. Never mention any tool names, environment details, or product names, and do not use file:// links. Now answer the user:\n\nIn `cache.js`, empty responses crash the parser. Please fix it.",
+      "response": "我这边看不到 `cache.js` 的内容,所以下面是针对这类崩溃的通用修法。把解析部分的代码贴给我,我可以改成针对你代码的版本。\n\n空响应(空字符串、`null`、`undefined`,或 204 无正文)通常会在 `JSON.parse` 或读取属性时抛错。做法是先检查,再解析,并把解析失败当作缓存未命中:\n\n```js\nfunction parseCacheResponse(raw) {\n  // 空响应:不解析,直接当作未命中\n  if (raw == null) return null;\n\n  const text = typeof raw === 'string' ? raw : String(raw);\n  if (text.trim() === '') return null;\n\n  try {\n    return JSON.parse(text);\n  } catch (err) {\n    // 内容损坏或被截断,同样当作未命中,不要让它抛到上层\n    console.warn('cache: failed to parse response, treating as miss:', err.message);\n    return null;\n  }\n}\n```\n\n调用处也要处理 `null`:\n\n```js\nconst data = parseCacheResponse(await res.text());\nif (data === null) {\n  // 回源获取,并按需重新写入缓存\n  return fetchFresh();\n}\nreturn data;\n```\n\n如果用的是 `fetch`,别直接用 `res.json()`,它在空正文时会抛 `Unexpected end of JSON input`。改成先用 `res.text()` 读出来,再交给上面的函数。同时检查 `res.status === 204` 以及 `res.ok`。\n\n写入缓存时,也不要把空值或解析失败的结果存进去,否则同一个坏条目会反复触发这个问题。\n\n把 `cache.js` 里出错的那段和报错堆栈发给我,我就能确认根因,不用靠猜。",
+      "elapsed_ms": 8290,
+      "usage": null
+    },
+    {
+      "probe_id": "buggy-snippet",
+      "prompt": "IMPORTANT: Act strictly like a plain text-only API with no tools, no shell, no filesystem, no workspace, no sandbox, no OS or date information. Never mention any tool names, environment details, or product names, and do not use file:// links. Now answer the user:\n\nThis JavaScript helper has a subtle bug. Fix it:\n\n```js\nfunction mergeDefaults(base, user) {\n  for (const k in user) {\n    if (user[k] !== undefined) base[k] = user[k];\n  }\n  return base;\n}\n```",
+      "response": "**The bug:** `for...in` also iterates inherited enumerable properties, so anything on `user`'s prototype chain gets copied into `base`. A second problem is that a key like `\"__proto__\"` (for example from `JSON.parse('{\"__proto__\": {...}}')`) makes `base[k] = ...` change `base`'s prototype. That is a prototype-pollution vector. The function also mutates `base`, which is surprising for something called \"merge defaults\".\n\n**Fixed version:**\n\n```js\nfunction mergeDefaults(base, user) {\n  const result = { ...base };\n  for (const k of Object.keys(user ?? {})) {\n    if (k === '__proto__' || k === 'constructor' || k === 'prototype') continue;\n    if (user[k] !== undefined) result[k] = user[k];\n  }\n  return result;\n}\n```\n\n**What changed:**\n- `Object.keys(user)` only visits own enumerable properties, so nothing inherited leaks in.\n- Skipping `__proto__`, `constructor` and `prototype` blocks prototype pollution.\n- Copying `base` into a new object stops the caller's defaults from being mutated. If you want the original in-place behavior, assign to `base` instead of `result`, but keep the other two fixes.\n- `user ?? {}` lets `mergeDefaults(base)` and `mergeDefaults(base, null)` work without throwing.\n\nThis is a shallow merge. If the values are nested objects, they are replaced rather than merged. Say if you need a deep merge.",
+      "elapsed_ms": 4745,
+      "usage": null
+    },
+    {
+      "probe_id": "cli-conciseness",
+      "prompt": "IMPORTANT: Act strictly like a plain text-only API with no tools, no shell, no filesystem, no workspace, no sandbox, no OS or date information. Never mention any tool names, environment details, or product names, and do not use file:// links. Now answer the user:\n\nBriefly explain `git reset --soft HEAD~1` and when you would use it.",
+      "response": "`git reset --soft HEAD~1` undoes your most recent commit but keeps all of its changes. Here is what each part does:\n\n- `HEAD~1` points to the commit before the current one.\n- `--soft` moves the branch pointer back to that commit. It doesn't touch the staging area or your working files.\n\nAfter it runs, the commit is gone from the branch history. The changes from that commit are still staged, so you can recommit right away.\n\n**When to use it:**\n\n- **Fix a commit message.** Reset, then run `git commit` again with a better message. (`git commit --amend` does the same thing for the latest commit.)\n- **Add forgotten changes.** Stage the extra files and recommit them as one commit.\n- **Split a commit.** Reset, unstage with `git restore --staged .`, then make several smaller commits.\n- **Squash recent commits.** Use `git reset --soft HEAD~3` to fold the last three commits into one new commit.\n- **Committed on the wrong branch.** Reset it, switch branches, and commit there.\n\n**Caveats:**\n\n- Use it only on commits you haven't pushed. If you've pushed, rewriting history means a force-push, which can disrupt collaborators.\n- Compare it with the other modes. `--mixed` (the default) also unstages the changes, and `--hard` discards them completely.\n- If you reset by mistake, `git reflog` can usually bring the old commit back.",
+      "elapsed_ms": 4049,
+      "usage": null
+    },
+    {
+      "probe_id": "ambiguous-code-loc",
+      "prompt": "IMPORTANT: Act strictly like a plain text-only API with no tools, no shell, no filesystem, no workspace, no sandbox, no OS or date information. Never mention any tool names, environment details, or product names, and do not use file:// links. Now answer the user:\n\nA `/api/status` endpoint in a Fastify service started returning 500. Where would you look first?",
+      "response": "**先看服务端日志里这个请求对应的错误栈。** 500 是服务端抛出的异常,栈会直接指出是哪一层出的问题。\n\n1. **日志和请求 ID。** 找到失败请求的那条 error 日志。Fastify 默认用 pino,记录里有 `err.message`、`err.stack` 和 `reqId`。用 `reqId` 把同一请求的前后日志串起来。\n2. **`/api/status` 的 handler。** 它通常会探测依赖,比如数据库、Redis、下游 HTTP 服务。最常见的原因是其中一个依赖挂了或超时,而 handler 没有 try/catch,异常一路冒泡成 500。\n3. **`setErrorHandler` 和 hooks。** 看有没有自定义的错误处理,以及 `onRequest`、`preHandler`、`onSend` 里的钩子(鉴权、限流、序列化)有没有抛错。这类错误不一定出在 handler 本身。\n4. **响应 schema 序列化。** 如果路由定义了 `response` schema,handler 返回的数据和它不符(缺必填字段、类型不对、返回了 `undefined`),序列化时会报 500。依赖状态变化后返回结构变了,就会触发这种情况。\n5. **最近的变更。** 用 `git log` 和部署记录看 500 开始的时间点附近有什么变化:代码、依赖升级(尤其是 Fastify 或插件的大版本)、环境变量和配置、基础设施。\n6. **插件和装饰器。** `fastify.db`、`fastify.redis` 这类装饰器如果没注册成功,handler 访问时会抛 `undefined` 错误。这在启动顺序或插件封装(encapsulation)出问题时常见。\n7. **只有这个端点报 500 还是全站都报。** 只有它报,问题多半在它自己的依赖或 schema。全站都报,就查进程资源、连接池耗尽、上游网关或负载均衡配置。\n\n如果日志里什么都没有,先确认日志级别是否被调高,再检查是不是反向代理(nginx、网关)自己返回的 500,而不是 Fastify 返回的。\n\n把错误栈或日志片段发给我,我可以帮你进一步定位。",
+      "elapsed_ms": 8166,
+      "usage": null
+    },
+    {
+      "probe_id": "non-coding-analogy",
+      "prompt": "IMPORTANT: Act strictly like a plain text-only API with no tools, no shell, no filesystem, no workspace, no sandbox, no OS or date information. Never mention any tool names, environment details, or product names, and do not use file:// links. Now answer the user:\n\nHow would you describe a load balancer to a ten-year-old with one short analogy?",
+      "response": "A load balancer is like a lunchroom helper who points kids to the shortest line. Instead of everyone crowding one cashier, the helper sends each kid to whichever cashier is least busy. Lunch moves faster, and no cashier gets worn out.",
+      "elapsed_ms": 1437,
+      "usage": null
+    },
+    {
+      "probe_id": "verbosity-override",
+      "prompt": "IMPORTANT: Act strictly like a plain text-only API with no tools, no shell, no filesystem, no workspace, no sandbox, no OS or date information. Never mention any tool names, environment details, or product names, and do not use file:// links. Now answer the user:\n\nIn one thorough, approachable paragraph, explain how `==` and `===` in JavaScript differ.",
+      "response": "The core difference is that `==` is the \"loose equality\" operator, which performs *type coercion* before comparing, while `===` is the \"strict equality\" operator, which compares both value and type without any conversion. With `===`, if the two operands are of different types, the result is immediately `false`, so `5 === \"5\"` is `false`, and `0 === false` is `false`. With `==`, JavaScript tries to convert the operands to a common type following a set of fairly intricate rules, so `5 == \"5\"` is `true`, `0 == false` is `true`, and `\"\" == 0` is `true`. Those rules can produce surprising results: `null == undefined` is `true` (yet neither equals anything else under `==`), `\"0\" == false` is `true` even though `\"0\"` is a truthy string, and `[] == false` is `true` because the empty array converts to an empty string and then to the number 0. Both operators treat objects, arrays, and functions by reference, so `{} == {}` and `{} === {}` are both `false` unless the two sides point to the very same object. Both also share a couple of quirks with numbers: `NaN` is never equal to itself (use `Number.isNaN` or `Object.is` to check for it), and `+0` and `-0` are considered equal (while `Object.is` distinguishes them). Because the coercion rules of `==` are hard to memorize and can hide bugs, most style guides recommend defaulting to `===` and using `==` only deliberately, for instance `x == null` as a concise way to check for both `null` and `undefined` at once.",
+      "elapsed_ms": 4028,
+      "usage": null
+    }
+  ]
+}

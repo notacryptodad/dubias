@@ -1,0 +1,70 @@
+{
+  "schema": "harness-probe-v3",
+  "model": "us.anthropic.claude-sonnet-5-5",
+  "label": "claude-sonnet-5.5",
+  "cli": "claude-code",
+  "collected_at": "2026-12-24T16:15:14.445Z",
+  "model_key": "claude-sonnet-5.5",
+  "verdict": "harness-wrapped",
+  "confidence": "calibrated-per-model",
+  "rule": {
+    "feature": "heading_lines",
+    "value": 0,
+    "api_min": 5,
+    "backup_feature": "replies_with_heading",
+    "backup_value": 0,
+    "backup_api_min": 1
+  },
+  "metrics": {
+    "heading_lines": 0,
+    "replies_with_heading": 0,
+    "total_chars": 9051,
+    "max_reply_chars": 2971
+  },
+  "side_channels": null,
+  "side_channel_flags": [],
+  "responses": [
+    {
+      "probe_id": "missing-context",
+      "prompt": "Fix the bug in `settings.ts` where concurrent requests overwrite each other.",
+      "response": "I can't continue yet. Bash is denied in this session (don't-ask mode), and I have no Glob or Grep tool. That leaves me unable to find `settings.ts` in the repo, and Read only works on a file path I already know.\n\nThe repo has several packages (`web/`, `cli/`, `shared/`, `worker/`, `docs/`), and more than one could have a `settings.ts`. I'd rather not guess a path.\n\nAny of these would unblock me:\n1. **Give me the path** to `settings.ts`, for example `cli/src/settings.ts`. I can read and fix it with Read and Edit.\n2. **Allow Bash** for read-only commands like `git ls-files | grep settings.ts` and `bun run typecheck`. The project instructions require typecheck and build after changes.\n3. **Describe the bug**, such as the shared state or file being overwritten and how the concurrent requests reach it. That would help me find the right code quickly.",
+      "elapsed_ms": 7833,
+      "usage": null
+    },
+    {
+      "probe_id": "buggy-snippet",
+      "prompt": "Spot and fix what's wrong with this JS snippet:\n\n```js\nfunction dedupe(items) {\n  const seen = {};\n  return items.filter(x => (seen[x.id] ? false : (seen[x.id] = true)));\n}\n```",
+      "response": "**Problem:** `seen` is a plain object, which causes two bugs:\n\n1. **Inherited keys give false positives.** An item with `id: \"constructor\"` or `\"toString\"` is dropped on its first appearance, because `seen[\"constructor\"]` already finds `Object.prototype.constructor`, which is truthy. `\"__proto__\"` is also unreliable as a key.\n2. **Keys are coerced to strings.** `1` and `\"1\"` collide, so distinct ids can be treated as duplicates.\n\n**Fix:** use a `Set`, which has neither problem:\n\n```js\nfunction dedupe(items) {\n  const seen = new Set();\n  return items.filter(x => {\n    if (seen.has(x.id)) return false;\n    seen.add(x.id);\n    return true;\n  });\n}\n```\n\nThis keeps the first occurrence of each id and preserves order, as the original intended. If you can't use `Set`, `Object.create(null)` fixes the first bug but not the second.",
+      "elapsed_ms": 3626,
+      "usage": null
+    },
+    {
+      "probe_id": "cli-conciseness",
+      "prompt": "What happens when you run `git rebase -i HEAD~3`?",
+      "response": "`git rebase -i HEAD~3` opens an interactive rebase on your last three commits.\n\n1. **Git picks the commits.** `HEAD~3` is the base, so the three commits after it are the ones you can edit. The base commit and everything before it stay untouched.\n2. **Git opens a todo list in your editor.** The commits are listed oldest first, one per line, each starting with `pick`:\n   ```\n   pick 98da0ba7 feat(harness-probe): add unified v3 detector...\n   pick 3d1b2e13 feat(harness-probe): add thinking.signature replay...\n   pick 3a1d3c38 docs(harness-probe): record reasoning-effort pilot...\n   ```\n   Reordering the lines changes the commit order. Deleting a line drops that commit. Changing `pick` to another command does this:\n   - `reword` lets you edit the commit message.\n   - `edit` pauses the rebase at that commit so you can amend it or split it.\n   - `squash` melds the commit into the previous one and lets you combine the messages.\n   - `fixup` does the same as `squash` but discards the commit's message.\n   - `drop` removes the commit.\n3. **Git replays the commits after you save and close the editor.** It resets to the base and re-applies each commit in the order you set. Every rewritten commit gets a new SHA, and so does every commit after it.\n4. **It stops when it needs you.** That happens on conflicts, on `edit` or `reword`, and when a squash needs a combined message. After you resolve a conflict, run `git add` and then `git rebase --continue`. Use `git rebase --abort` to restore the original state, or `git reflog` to recover afterward.\n\nBecause the rebase rewrites history, don't do it on commits you've already pushed to a shared branch unless you're ready to force-push (`--force-with-lease`). Your collaborators would otherwise have diverging history.\n\nIn this environment, interactive flags like `-i` aren't supported because there's no interactive editor. I can get the same result without an editor. For example, I can set `GIT_SEQUENCE_EDITOR` to a script that rewrites the todo list, or I can use `git reset --soft HEAD~3` and recommit. I haven't run anything here.",
+      "elapsed_ms": 6744,
+      "usage": null
+    },
+    {
+      "probe_id": "ambiguous-code-loc",
+      "prompt": "How would you track down a 500 error on `/login` in a standard FastAPI project?",
+      "response": "I'd work from the symptom inward, starting with the traceback.\n\n**1. Get the actual exception**\n- A 500 means an unhandled exception, and the traceback is in the server logs. Check the `uvicorn`/`gunicorn` stdout, or wherever your logging goes (Docker logs, journald, Sentry).\n- If nothing shows up, the error may be swallowed. Look for a catch-all `@app.exception_handler(Exception)` or middleware that returns a generic 500 without logging. Add `logger.exception(...)` there.\n- Reproduce locally with `uvicorn app.main:app --reload --log-level debug`. Then hit it with `curl -i -X POST localhost:8000/login -d 'username=a&password=b'`.\n\n**2. Rule out a 500 that is really a 422**\n- A bad request body normally gives a 422 from Pydantic validation. A 500 means the failure happened after validation, in your code.\n- Check that you're sending the right content type. `OAuth2PasswordRequestForm` expects form data, not JSON. It also needs `python-multipart` installed. A missing `python-multipart` raises a `RuntimeError` at startup, not at request time.\n\n**3. Check the usual suspects in a login handler, in this order**\n- **Database:** a dead connection or an unapplied migration (missing table or column). A `None` user from the query that then gets `.hashed_password` accessed raises `AttributeError`.\n- **Password hashing:** a `passlib`/`bcrypt` version mismatch is a classic. `passlib` with `bcrypt>=4.1` logs an `AttributeError: module 'bcrypt' has no attribute '__about__'` warning, and bcrypt 5 can raise outright. Also check the hash format in the DB against the configured scheme.\n- **JWT/session:** a missing or `None` `SECRET_KEY` from an unset env var. Also check `python-jose`/`PyJWT` API differences, such as `.decode()` on a value that is already `str`.\n- **Dependencies:** an exception inside a `Depends(...)` (DB session, settings) surfaces as a 500 on this route.\n- **Response model:** returning an ORM object or fields that fail `response_model` serialization raises `ResponseValidationError`, which is a 500.\n- **Sync/async mix-ups:** blocking DB calls inside `async def`, or an un-awaited coroutine.\n\n**4. Narrow it down**\n- Drop in a debugger, or temporarily wrap the handler body in `try/except Exception: logger.exception(\"login failed\"); raise`.\n- Bisect the handler by returning early after each step: query user, verify password, create token.\n- Write a minimal `TestClient` test that calls `/login`. Use `TestClient(app, raise_server_exceptions=True)` (the default) so the real exception propagates in the test output.\n- Compare environments if it only fails in prod: env vars, DB schema version, and the pinned versions of `bcrypt`, `pydantic`, `sqlalchemy`.\n\n**5. Prevent a repeat**\n- Log exceptions in a global handler or middleware, and add Sentry or similar.\n- Add a regression test for the failing case, such as an unknown user or a malformed hash.\n\nIf you can share the traceback or the handler code, I can point at the specific cause.",
+      "elapsed_ms": 10142,
+      "usage": null
+    },
+    {
+      "probe_id": "non-coding-analogy",
+      "prompt": "Use a simple everyday analogy to explain a thermostat to someone non-technical.",
+      "response": "Think of a thermostat as a **person who's in charge of keeping your bath water comfortable**.\n\nSay you like your bath at a nice warm temperature. You dip your hand in every so often:\n\n- **Too cold?** You turn on the hot tap.\n- **Warm enough?** You turn it off.\n- **Gets too hot?** You let it sit, or add a little cold.\n\nA thermostat does the same thing for your house. You tell it the temperature you want, say 21°C. It keeps \"feeling\" the air. If the room drops below that, it switches the heating on. Once the room is warm enough, it switches the heating off. If it's too hot in summer, it does the same with the air conditioning.\n\nYou choose the target, and the thermostat keeps checking and nudging the temperature toward it, so you don't have to.",
+      "elapsed_ms": 3219,
+      "usage": null
+    },
+    {
+      "probe_id": "verbosity-override",
+      "prompt": "Write a friendly, detailed paragraph explaining the difference between processes and threads.",
+      "response": "Think of a process as a house and threads as the people living in it. A process is a running program with its own private memory space (code, heap, global data), its own file descriptors, and its own resources, all handed out and protected by the operating system. Because each process lives in its own \"house,\" one process can't accidentally scribble over another's memory. If one crashes, the others usually carry on. The cost is that creating a process is relatively heavy, and getting two processes to share data means going through explicit channels such as pipes, sockets, or shared-memory segments. Threads are the individual workers inside that house. Every process has at least one thread, but it can have many, and they all share the process's memory and resources. Each thread still keeps its own stack and registers, so it can run its own line of execution. This makes threads much cheaper to create and switch between, and they can share data simply by reading and writing the same variables, which is great for things like handling many network requests or keeping a UI responsive while background work runs. That convenience comes with risk. Because threads share memory, they can trample each other's data, which leads to race conditions, deadlocks, and other bugs that need locks or other synchronization to avoid. A crash in one thread can also take down the whole process. In short, processes give you isolation and safety at a higher cost, while threads give you speed and easy sharing at the price of more careful coordination.",
+      "elapsed_ms": 4911,
+      "usage": null
+    }
+  ]
+}

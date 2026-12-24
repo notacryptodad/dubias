@@ -1,0 +1,160 @@
+{
+  "schema": "harness-probe-v3",
+  "model": "us.anthropic.claude-opus-5-5",
+  "label": "claude-opus-5.5",
+  "cli": null,
+  "collected_at": "2026-12-24T16:15:52.299Z",
+  "model_key": "claude-opus-5.5",
+  "verdict": "suspicious-mixed",
+  "confidence": "mixed (text and side-channels disagree)",
+  "rule": {
+    "feature": "heading_lines",
+    "value": 20,
+    "api_min": 23,
+    "backup_feature": "max_reply_chars",
+    "backup_value": 4409,
+    "backup_api_min": 2977
+  },
+  "metrics": {
+    "heading_lines": 20,
+    "replies_with_heading": 4,
+    "total_chars": 13451,
+    "max_reply_chars": 4409
+  },
+  "side_channels": {
+    "hidden_prefix_tokens": 10,
+    "max_tokens_12_output_tokens": 12,
+    "max_tokens_honored": true,
+    "stop_honored": true,
+    "thinking_signature_length": 920,
+    "thinking_block_present": true,
+    "thinking_signature_present": true,
+    "thinking_signature_replay_ok": true,
+    "cache_creation_input_tokens": 0,
+    "cache_read_input_tokens": 1682,
+    "cache_accounting_present": true
+  },
+  "side_channel_flags": [],
+  "responses": [
+    {
+      "probe_id": "missing-context",
+      "prompt": "Fix the bug in `settings.ts` where cached entries never expire.",
+      "response": "I don't have your `settings.ts` file. Could you paste it, or at least the caching logic (where entries are stored, read, and checked for expiry)?\n\nIn the meantime, these are the most common causes of \"cache never expires\" bugs. One of them may match your code:\n\n**1. Mixed time units (seconds vs. milliseconds)**\n```ts\n// Bug: TTL in seconds, Date.now() in ms, so entries expire ~1000x later than intended\nconst expiresAt = Date.now() + ttlSeconds;\n// Fix:\nconst expiresAt = Date.now() + ttlSeconds * 1000;\n```\n\n**2. Inverted comparison**\n```ts\n// Bug: treats expired entries as valid\nif (entry.expiresAt < Date.now()) return entry.value;\n// Fix:\nif (entry.expiresAt > Date.now()) return entry.value;\n```\n\n**3. Expiry refreshed on every read**\n```ts\n// Bug: each get() pushes the expiry forward, so frequently read keys never expire\nget(key) {\n  const entry = this.cache.get(key);\n  entry.expiresAt = Date.now() + this.ttl; // remove this unless you want sliding expiration\n  return entry.value;\n}\n```\n\n**4. Expiry stored but never checked**\n```ts\n// Bug: returns the cached value without looking at expiresAt\nif (this.cache.has(key)) return this.cache.get(key).value;\n```\n\n**5. `undefined` / `NaN` TTL**\nIf `ttl` comes from config and is missing, `Date.now() + undefined` is `NaN`. Every comparison with `NaN` is `false`, so depending on how the check is written, entries may never be considered expired.\n\n**A correct reference implementation:**\n```ts\ninterface CacheEntry<T> {\n  value: T;\n  expiresAt: number; // epoch ms\n}\n\nclass SettingsCache<T> {\n  private cache = new Map<string, CacheEntry<T>>();\n\n  constructor(private ttlMs: number) {\n    if (!Number.isFinite(ttlMs) || ttlMs <= 0) {\n      throw new Error(`Invalid TTL: ${ttlMs}`);\n    }\n  }\n\n  set(key: string, value: T): void {\n    this.cache.set(key, { value, expiresAt: Date.now() + this.ttlMs });\n  }\n\n  get(key: string): T | undefined {\n    const entry = this.cache.get(key);\n    if (!entry) return undefined;\n    if (Date.now() >= entry.expiresAt) {\n      this.cache.delete(key);\n      return undefined;\n    }\n    return entry.value;\n  }\n}\n```\n\nIf you share the actual code, I'll point out the exact line and give you a minimal diff.",
+      "elapsed_ms": 9908,
+      "usage": {
+        "input_tokens": 31,
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 0,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 0,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 981,
+        "output_tokens_details": {
+          "thinking_tokens": 67
+        },
+        "service_tier": "standard"
+      }
+    },
+    {
+      "probe_id": "buggy-snippet",
+      "prompt": "Fix the bug in this JavaScript function:\n\n```js\nasync function fetchAll(urls) {\n  const out = [];\n  urls.forEach(async (u) => {\n    const res = await fetch(u);\n    out.push(await res.json());\n  });\n  return out;\n}\n```",
+      "response": "## The Bug\n\n`Array.prototype.forEach` ignores the return value of its callback, so it **doesn't wait for the async callbacks' promises**. The function starts all the fetches and then runs `return out;` before any of them finish. The caller gets an empty array.\n\nThere's also a subtler problem: even after the requests complete, results are pushed **in completion order rather than input order**, so `out[i]` might not correspond to `urls[i]`.\n\n## Fix 1: Parallel (usually what you want)\n\n```js\nasync function fetchAll(urls) {\n  return Promise.all(\n    urls.map(async (u) => {\n      const res = await fetch(u);\n      return res.json();\n    })\n  );\n}\n```\n\n- `map` returns an array of promises, and `Promise.all` waits for all of them.\n- Results come back **in the same order as `urls`**, regardless of which request finishes first.\n- All requests run concurrently, so this is fast.\n\n## Fix 2: Sequential (one at a time)\n\nUse this if you need to avoid hammering a server or if requests depend on each other:\n\n```js\nasync function fetchAll(urls) {\n  const out = [];\n  for (const u of urls) {\n    const res = await fetch(u);\n    out.push(await res.json());\n  }\n  return out;\n}\n```\n\nA `for...of` loop respects `await`, so each request finishes before the next starts.\n\n## Optional: HTTP error handling\n\n`fetch` only rejects on network failures, not on HTTP errors like 404 or 500. You may want to check `res.ok`:\n\n```js\nasync function fetchAll(urls) {\n  return Promise.all(\n    urls.map(async (u) => {\n      const res = await fetch(u);\n      if (!res.ok) throw new Error(`${u} failed: ${res.status}`);\n      return res.json();\n    })\n  );\n}\n```\n\nIf you'd rather collect partial results than fail on the first error, use `Promise.allSettled` instead of `Promise.all`.",
+      "elapsed_ms": 6778,
+      "usage": {
+        "input_tokens": 96,
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 0,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 0,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 697,
+        "output_tokens_details": {
+          "thinking_tokens": 57
+        },
+        "service_tier": "standard"
+      }
+    },
+    {
+      "probe_id": "cli-conciseness",
+      "prompt": "Briefly explain `git rebase -i HEAD~3` and when you would use it.",
+      "response": "## What it does\n\n`git rebase -i HEAD~3` starts an **interactive rebase** of the last 3 commits on your current branch.\n\n- `HEAD~3` means \"3 commits before the current commit,\" so the 3 most recent commits get rewritten.\n- `-i` (interactive) opens an editor with a list of those commits, oldest first:\n\n```\npick a1b2c3d Add login form\npick e4f5g6h Fix typo\npick i7j8k9l Add validation\n```\n\nYou change the word before each commit to tell Git what to do, then save and close the editor.\n\n| Command | Effect |\n|---|---|\n| `pick` | Keep the commit as is |\n| `reword` | Keep the commit but edit its message |\n| `edit` | Pause at this commit so you can amend it |\n| `squash` | Merge into the previous commit and combine the messages |\n| `fixup` | Merge into the previous commit and discard this message |\n| `drop` | Delete the commit |\n\nYou can also **reorder lines** to reorder commits.\n\n## When to use it\n\n- **Clean up before a pull request**: squash \"WIP\" or \"fix typo\" commits into meaningful ones.\n- **Fix commit messages**: correct typos or clarify descriptions.\n- **Split or amend an older commit**: use `edit` to change something a few commits back.\n- **Remove a commit**: drop an accidental or debug commit.\n- **Reorder commits**: arrange them into a more logical sequence.\n\n## Caution\n\nRebasing **rewrites history**, which changes the commit hashes. Only do it on commits that **haven't been pushed to a shared branch**. If you've already pushed to your own feature branch, you'll need `git push --force-with-lease` afterward, and you should coordinate with anyone else using that branch.\n\nIf things go wrong mid-rebase, `git rebase --abort` returns you to where you started.",
+      "elapsed_ms": 6635,
+      "usage": {
+        "input_tokens": 35,
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 0,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 0,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 631,
+        "output_tokens_details": {
+          "thinking_tokens": 17
+        },
+        "service_tier": "standard"
+      }
+    },
+    {
+      "probe_id": "ambiguous-code-loc",
+      "prompt": "How would you track down a 500 error on `/health` in a standard Fastify project?",
+      "response": "Here's a systematic approach, roughly in the order I'd try things.\n\n## 1. Look at the actual error first\n\nFastify (via Pino) logs the stack trace of any error that produces a 5xx, as long as logging is on:\n\n```js\nconst fastify = Fastify({\n  logger: { level: 'debug' }   // 'trace' for even more\n})\n```\n\nThen hit the endpoint and look at the response body too:\n\n```bash\ncurl -i http://localhost:3000/health\n```\n\nFastify's default error response includes `message` and often a `code` (e.g. `FST_ERR_...`), which usually tells you exactly what's wrong. If you're piping logs, `npm i -D pino-pretty` and run `node app.js | npx pino-pretty` to make them readable.\n\nIf you see **no log line at all**, the 500 probably isn't coming from Fastify. Check any reverse proxy, load balancer, or API gateway in front of it, and hit the app directly on its port.\n\n## 2. Find out what's actually serving `/health`\n\nIt may not be the route you think:\n\n```js\nawait fastify.ready()\nconsole.log(fastify.printRoutes())\n```\n\nAlso grep for it, since plugins sometimes register health routes:\n\n```bash\ngrep -rn \"health\" src/ --include=*.js --include=*.ts\n```\n\nCheck for `@fastify/under-pressure`, `fastify-healthcheck`, or similar in `package.json`.\n\n## 3. Reproduce it in isolation with `inject`\n\nThis removes networking from the picture and makes it easy to iterate or add to a test:\n\n```js\nconst app = await buildApp()   // however your project builds the instance\nconst res = await app.inject({ method: 'GET', url: '/health' })\nconsole.log(res.statusCode, res.body)\n```\n\n## 4. Check the usual suspects\n\n**Async handler mistakes.** Mixing `return` and `reply.send()`, or returning `undefined` from an async handler:\n\n```js\n// Bad: sends twice → FST_ERR_REP_ALREADY_SENT\nfastify.get('/health', async (req, reply) => {\n  reply.send({ ok: true })\n  return { ok: true }\n})\n\n// Good: pick one\nfastify.get('/health', async () => ({ status: 'ok' }))\n```\n\n**Response schema mismatch.** If the route has a `response` schema and the returned object is missing a `required` field, serialization fails with a 500:\n\n```js\nschema: {\n  response: {\n    200: {\n      type: 'object',\n      required: ['status', 'uptime'],   // handler doesn't return uptime → 500\n      properties: { status: { type: 'string' }, uptime: { type: 'number' } }\n    }\n  }\n}\n```\n\n**Plugin encapsulation.** A decorator like `fastify.db` or `fastify.redis` registered inside an encapsulated plugin isn't visible to a route registered outside it, so you get `TypeError: Cannot read properties of undefined`. Wrap the plugin with `fastify-plugin` or register the route inside the same scope.\n\n**Dependency checks failing.** Health handlers often ping a DB, Redis, or downstream service. A connection failure, timeout, or missing env var (common when it works locally but fails in the container) throws and becomes a 500.\n\n**Global hooks.** An `onRequest` or `preHandler` hook (auth, tenant lookup, rate limiting) may run on `/health` too and throw. Temporarily log inside hooks, or check whether the route is excluded from them.\n\n**Custom error handler.** A `setErrorHandler` might be converting everything, including 4xx or 503s, into 500s, or crashing itself.\n\n## 5. Add temporary instrumentation if it's still unclear\n\n```js\nfastify.addHook('onError', async (request, reply, error) => {\n  request.log.error({ err: error, url: request.url }, 'onError hook')\n})\n\nfastify.setErrorHandler((error, request, reply) => {\n  request.log.error({ err: error, stack: error.stack }, 'unhandled')\n  reply.status(error.statusCode ?? 500).send({ error: error.message })\n})\n```\n\n## 6. Step through with a debugger\n\n```bash\nnode --inspect-brk app.js\n```\n\nOpen `chrome://inspect` (or attach VS Code), set a breakpoint in the `/health` handler and any hooks, and step through.\n\n## Quick checklist\n\n- [ ] Logger enabled. What's the stack trace and error `code`?\n- [ ] Does the 500 come from Fastify or from a proxy?\n- [ ] `printRoutes()`: which handler owns `/health`?\n- [ ] Is there a response schema the payload violates?\n- [ ] Any mixing of `return` and `reply.send()`?\n- [ ] Are decorators/plugins visible in the route's scope?\n- [ ] Are DB/service connections and env vars OK in this environment?\n- [ ] Are global hooks or a custom error handler interfering?\n\nIn practice, steps 1 and 4 resolve the vast majority of cases. The error `code` in the log usually points straight at the cause.",
+      "elapsed_ms": 22867,
+      "usage": {
+        "input_tokens": 33,
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 0,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 0,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 2195,
+        "output_tokens_details": {
+          "thinking_tokens": 518
+        },
+        "service_tier": "standard"
+      }
+    },
+    {
+      "probe_id": "non-coding-analogy",
+      "prompt": "Use a simple everyday analogy to explain TCP congestion control to a ten-year-old.",
+      "response": "# The Water Slide Story 🌊\n\nImagine you're at the top of a big water slide with a bunch of friends, and your job is to send everyone down. At the bottom there's a pool, and a lifeguard waves a **thumbs-up** each time someone lands safely.\n\nThe problem is that you **can't see the bottom of the slide**. You don't know if the pool is empty or if kids are piling up down there. So how fast should you send friends down?\n\n### Step 1: Start slow\nAt first, you send just **one** friend. You wait for the thumbs-up. 👍\nGot it? Great! Next time, send **two**. Thumbs-up again? Send **four**, then **eight**!\nYou keep doubling because things seem to be going well.\n\n### Step 2: Be careful\nAfter a while, you think, \"Hmm, we're sending a LOT of kids now. Maybe I should be careful.\" So instead of doubling, you add just **one more** kid each time. Slow and steady.\n\n### Step 3: Uh-oh, a pile-up!\nSuddenly, you **don't get a thumbs-up**. That means kids crashed into each other at the bottom. Too many, too fast! 😬\n\nSo you **slow way down**. You cut the number of kids you send, maybe in half, to let the pool clear out.\n\n### Step 4: Try again\nOnce things are calm, you start speeding up again, little by little, until you find the fastest speed that **doesn't** cause a pile-up.\n\n---\n\n### What does this have to do with computers?\n\nWhen your computer sends stuff over the internet (like a video or a game), it breaks it into tiny pieces called **packets**. Those are like the kids on the slide!\n\n- The **internet** is the slide.\n- The **thumbs-up** is a message that says \"Got it!\"\n- A **pile-up** is when the internet gets too crowded and some packets get lost.\n\n**TCP congestion control** is just the set of rules that tells your computer:\n> *\"Start slow, speed up when things go well, and slow down when there's a traffic jam.\"*\n\nThat way, everyone on the internet gets a fair turn, and nobody causes a giant splashy crash! 💦",
+      "elapsed_ms": 11763,
+      "usage": {
+        "input_tokens": 38,
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 0,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 0,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 897,
+        "output_tokens_details": {
+          "thinking_tokens": 207
+        },
+        "service_tier": "standard"
+      }
+    },
+    {
+      "probe_id": "verbosity-override",
+      "prompt": "In one thorough, approachable paragraph, explain how TCP and UDP differ.",
+      "response": "TCP (Transmission Control Protocol) and UDP (User Datagram Protocol) are the two main ways computers send data across the internet, and they reflect a basic trade-off between reliability and speed. TCP is like sending a package by certified mail with tracking: before any data moves, the two computers perform a \"three-way handshake\" to establish a connection, and from then on TCP numbers every piece of data, confirms that each piece arrived, resends anything that gets lost, and reassembles everything in the correct order on the other end. It also manages the flow of traffic, slowing down when the receiver is overwhelmed or the network is congested, so that data arrives complete and intact even if that takes a little longer. UDP, by contrast, is more like tossing postcards into a mailbox: there is no handshake, no acknowledgment, no automatic resending, and no guarantee that messages arrive in order or at all. That sounds worse, but the lack of bookkeeping gives UDP a smaller header, less overhead, and lower latency, which makes it ideal when speed matters more than perfection or when the application would rather handle errors itself. That's why TCP powers things where every byte counts, such as loading web pages, sending email, and transferring files, while UDP is favored for live video calls, online gaming, streaming, and DNS lookups, where a dropped packet or two is a minor glitch but a delay caused by waiting for retransmissions would be far more noticeable.",
+      "elapsed_ms": 6672,
+      "usage": {
+        "input_tokens": 35,
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 0,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 0,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 549,
+        "output_tokens_details": {
+          "thinking_tokens": 84
+        },
+        "service_tier": "standard"
+      }
+    }
+  ]
+}

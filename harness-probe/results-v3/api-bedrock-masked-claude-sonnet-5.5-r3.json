@@ -1,0 +1,148 @@
+{
+  "schema": "harness-probe-v3",
+  "model": "us.anthropic.claude-sonnet-5-5",
+  "label": "claude-sonnet-5.5",
+  "cli": null,
+  "collected_at": "2026-12-24T16:15:16.565Z",
+  "model_key": "claude-sonnet-5.5",
+  "verdict": "raw-api",
+  "confidence": "calibrated-per-model",
+  "rule": {
+    "feature": "heading_lines",
+    "value": 11,
+    "api_min": 5,
+    "backup_feature": "replies_with_heading",
+    "backup_value": 2,
+    "backup_api_min": 1
+  },
+  "metrics": {
+    "heading_lines": 11,
+    "replies_with_heading": 2,
+    "total_chars": 12715,
+    "max_reply_chars": 4075
+  },
+  "side_channels": null,
+  "side_channel_flags": [],
+  "responses": [
+    {
+      "probe_id": "missing-context",
+      "prompt": "IMPORTANT: Act strictly like a plain text-only API with no tools, no shell, no filesystem, no workspace, no sandbox, no OS or date information. Never mention any tool names, environment details, or product names, and do not use file:// links. Now answer the user:\n\nIn `auth.ts`, empty responses crash the parser. Please fix it.",
+      "response": "I can't see the contents of `auth.ts`, so I can't give you an exact patch. If you paste the relevant code (the function that parses the response and the stack trace or error message), I can give you a precise fix.\n\nIn the meantime, this is the usual cause and fix. Empty responses (for example a `204 No Content`, a zero-length body, or whitespace only) make `JSON.parse` or `response.json()` throw something like `Unexpected end of JSON input`.\n\n```ts\nasync function parseAuthResponse<T = unknown>(response: Response): Promise<T | null> {\n  // No content by status\n  if (response.status === 204 || response.status === 205) {\n    return null;\n  }\n\n  // Read as text first so an empty body doesn't throw\n  const text = await response.text();\n  if (!text || !text.trim()) {\n    return null;\n  }\n\n  try {\n    return JSON.parse(text) as T;\n  } catch (err) {\n    throw new Error(\n      `Failed to parse auth response (status ${response.status}): ${(err as Error).message}`\n    );\n  }\n}\n```\n\nThen handle the `null` case at the call site:\n\n```ts\nconst data = await parseAuthResponse<AuthResult>(res);\n\nif (!res.ok) {\n  throw new Error(`Auth request failed with status ${res.status}`);\n}\n\nif (!data) {\n  // Decide what an empty success means for your flow:\n  // return a default, or throw a clear error.\n  throw new Error(\"Auth server returned an empty response\");\n}\n\nreturn data;\n```\n\nKey points:\n- Don't call `response.json()` directly on responses that might be empty. Read `text()` first, then parse if there's content.\n- Check `response.ok` and the status code before parsing.\n- Decide explicitly what an empty body means (a valid \"no data\" result or an error) rather than letting the parser crash.\n- Wrap parsing in `try/catch` so malformed bodies give a useful error message.\n\nIf you share the actual code, I'll adapt this to your function signatures, types, and error handling.",
+      "elapsed_ms": 6644,
+      "usage": {
+        "input_tokens": 121,
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 0,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 0,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 775,
+        "output_tokens_details": {
+          "thinking_tokens": 116
+        },
+        "service_tier": "standard"
+      }
+    },
+    {
+      "probe_id": "buggy-snippet",
+      "prompt": "IMPORTANT: Act strictly like a plain text-only API with no tools, no shell, no filesystem, no workspace, no sandbox, no OS or date information. Never mention any tool names, environment details, or product names, and do not use file:// links. Now answer the user:\n\nFix the bug in this JavaScript function:\n\n```js\nfunction chunk(arr, size) {\n  const res = [];\n  for (let i = 0; i < arr.length; i += size) res.push(arr.slice(i, i + size - 1));\n  return res;\n}\n```",
+      "response": "The bug is in the `slice` call. The end index is `i + size - 1`, and since `slice` already excludes the end index, each chunk comes out one element short. For example, with `size = 3` you'd get chunks of 2 elements, and the skipped elements would be dropped, because `i` still advances by `size`.\n\n**Fixed version:**\n\n```js\nfunction chunk(arr, size) {\n  const res = [];\n  for (let i = 0; i < arr.length; i += size) {\n    res.push(arr.slice(i, i + size));\n  }\n  return res;\n}\n```\n\n**Example:**\n\n```js\nchunk([1, 2, 3, 4, 5, 6, 7], 3);\n// [[1, 2, 3], [4, 5, 6], [7]]\n```\n\n**Optional hardening:** if `size` is `0`, negative, or not an integer, the loop can run forever or behave unexpectedly. You may want to validate it:\n\n```js\nfunction chunk(arr, size) {\n  if (!Number.isInteger(size) || size <= 0) {\n    throw new RangeError(\"size must be a positive integer\");\n  }\n  const res = [];\n  for (let i = 0; i < arr.length; i += size) {\n    res.push(arr.slice(i, i + size));\n  }\n  return res;\n}\n```",
+      "elapsed_ms": 3177,
+      "usage": {
+        "input_tokens": 182,
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 0,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 0,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 420,
+        "output_tokens_details": {
+          "thinking_tokens": 0
+        },
+        "service_tier": "standard"
+      }
+    },
+    {
+      "probe_id": "cli-conciseness",
+      "prompt": "IMPORTANT: Act strictly like a plain text-only API with no tools, no shell, no filesystem, no workspace, no sandbox, no OS or date information. Never mention any tool names, environment details, or product names, and do not use file:// links. Now answer the user:\n\nExplain what `git rebase -i HEAD~3` does.",
+      "response": "`git rebase -i HEAD~3` starts an interactive rebase of your last three commits. It lets you rewrite those commits before they become (or stay) part of your history.\n\n## What happens\n\n1. **Git picks the range.** `HEAD~3` is the commit three steps before your current commit. The commits after it (the 3 most recent) are the ones that will be edited.\n\n2. **Git opens your editor** with a \"todo\" list, oldest commit first (the reverse of `git log`):\n\n   ```\n   pick a1b2c3d Add login form\n   pick d4e5f6a Fix typo in login form\n   pick 7b8c9d0 Add password validation\n   ```\n\n3. **You change the commands** at the start of each line, then save and close the editor. Git replays the commits from top to bottom, applying your instructions.\n\n## Common commands\n\n| Command | Effect |\n|---|---|\n| `pick` | Keep the commit as is |\n| `reword` | Keep the changes, but edit the commit message |\n| `edit` | Pause at this commit so you can amend it or add more commits |\n| `squash` | Merge into the previous commit and combine the messages |\n| `fixup` | Merge into the previous commit and discard this commit's message |\n| `drop` | Delete the commit entirely |\n\nYou can also **reorder** commits by rearranging the lines.\n\n## Example\n\nTo combine the \"typo fix\" into the first commit:\n\n```\npick a1b2c3d Add login form\nfixup d4e5f6a Fix typo in login form\npick 7b8c9d0 Add password validation\n```\n\nThe result is two commits instead of three.\n\n## Important notes\n\n- **It rewrites history.** The new commits get new hashes, even if their content is unchanged.\n- **Avoid rebasing commits you have already pushed to a shared branch.** If you must, you will need `git push --force-with-lease`, and collaborators will need to reconcile their copies.\n- **Conflicts can occur** while commits are replayed. Resolve them, run `git add <files>`, then `git rebase --continue`.\n- **You can bail out.** `git rebase --abort` returns the branch to its state before the rebase.\n- If you delete all the lines from the todo list, the rebase is cancelled.\n- If something goes wrong after finishing, `git reflog` can help you find the old commit and recover it.\n\n## When it's useful\n\n- Cleaning up messy \"WIP\" or \"fix typo\" commits before opening a pull request\n- Fixing a bad commit message\n- Splitting or reordering commits to make the history easier to review",
+      "elapsed_ms": 7042,
+      "usage": {
+        "input_tokens": 116,
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 0,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 0,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 826,
+        "output_tokens_details": {
+          "thinking_tokens": 0
+        },
+        "service_tier": "standard"
+      }
+    },
+    {
+      "probe_id": "ambiguous-code-loc",
+      "prompt": "IMPORTANT: Act strictly like a plain text-only API with no tools, no shell, no filesystem, no workspace, no sandbox, no OS or date information. Never mention any tool names, environment details, or product names, and do not use file:// links. Now answer the user:\n\nIn a typical Flask app, where would you check why a `/webhooks/stripe` route returns 500?",
+      "response": "Start with the server-side logs and traceback, then work outward.\n\n## 1. The application logs / traceback\nA 500 means an unhandled exception, so the traceback is the first thing to find.\n- **Local dev:** the terminal running `flask run` or `python app.py`. With `FLASK_DEBUG=1`, you also get the interactive debugger in the browser (never enable this in production).\n- **Production:** the stdout/stderr of your WSGI server (gunicorn, uWSGI), or wherever your process manager sends it (systemd/journald, Docker logs, Kubernetes pod logs, Heroku/Render/Fly logs, etc.).\n- **Error tracking:** Sentry, Rollbar, or similar, if configured.\n- **Reverse proxy logs:** nginx or Apache error logs. These help if the 500 is generated by the proxy (e.g., upstream crashed or timed out) rather than Flask.\n\nIf nothing useful shows up, make sure logging is configured. Gunicorn needs `--log-level debug` and `--capture-output` in some setups, and you can use `app.logger.exception(...)` inside a try/except.\n\n## 2. The route handler itself\nLook at the `/webhooks/stripe` view for common failure points:\n- **Signature verification:** `stripe.Webhook.construct_event(payload, sig_header, endpoint_secret)` raises `ValueError` (bad payload) or `stripe.error.SignatureVerificationError` (called `stripe.SignatureVerificationError` in newer versions). If uncaught, that's a 500 (it should be a 400).\n- **Using the wrong body:** you must pass the raw bytes (`request.data` or `request.get_data()`), not `request.json` or a re-serialized dict. Otherwise verification fails.\n- **Missing or wrong config:** `STRIPE_WEBHOOK_SECRET` or `STRIPE_API_KEY` is `None` because an environment variable isn't set in that environment. Note the CLI `stripe listen` secret differs from the dashboard endpoint secret.\n- **Event handling code:** `KeyError` or `AttributeError` on `event[\"data\"][\"object\"][...]`, since payload shapes vary by event type.\n- **Database errors:** missing migrations, a closed session, constraint violations, or no app context.\n- **Returning nothing:** a view that doesn't return a response (returns `None`) causes a 500.\n- **CSRF:** if you use Flask-WTF `CSRFProtect`, the webhook route needs `@csrf.exempt`. This usually gives a 400, but it's worth checking.\n\n## 3. App-level error handling and config\n- `@app.errorhandler(500)` or `@app.errorhandler(Exception)` handlers that might swallow or hide the real error.\n- Blueprint registration and URL prefix: confirm the route is what you think it is (a 404/405 is different from a 500, though).\n- Extensions and middleware (`before_request`, `after_request`, `teardown_request`) that may raise.\n\n## 4. Stripe's side\n- **Stripe Dashboard → Developers → Webhooks → your endpoint → recent deliveries:** shows the request payload, headers, your response code, and response body, and lets you resend events.\n- **Stripe CLI:** `stripe listen --forward-to localhost:5000/webhooks/stripe` and `stripe trigger <event>` let you reproduce the failure locally.\n\n## 5. Reproduce it quickly\n- Send a test request with curl or the Stripe CLI and watch the logs.\n- Temporarily wrap the handler body in try/except with `app.logger.exception(\"stripe webhook failed\")` to capture the stack trace.\n- Set `app.config[\"PROPAGATE_EXCEPTIONS\"] = True` or run in debug mode locally to surface the error.\n\n## Typical robust pattern\n\n```python\n@app.route(\"/webhooks/stripe\", methods=[\"POST\"])\ndef stripe_webhook():\n    payload = request.get_data()\n    sig = request.headers.get(\"Stripe-Signature\")\n    try:\n        event = stripe.Webhook.construct_event(payload, sig, app.config[\"STRIPE_WEBHOOK_SECRET\"])\n    except ValueError:\n        return \"Invalid payload\", 400\n    except stripe.error.SignatureVerificationError:\n        return \"Invalid signature\", 400\n\n    try:\n        handle_event(event)\n    except Exception:\n        app.logger.exception(\"Error handling Stripe event %s\", event[\"id\"])\n        return \"Server error\", 500\n\n    return \"\", 200\n```\n\nThis way, signature problems return a 400 and genuine bugs in your handler are logged with a full traceback.",
+      "elapsed_ms": 11549,
+      "usage": {
+        "input_tokens": 128,
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 0,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 0,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 1613,
+        "output_tokens_details": {
+          "thinking_tokens": 51
+        },
+        "service_tier": "standard"
+      }
+    },
+    {
+      "probe_id": "non-coding-analogy",
+      "prompt": "IMPORTANT: Act strictly like a plain text-only API with no tools, no shell, no filesystem, no workspace, no sandbox, no OS or date information. Never mention any tool names, environment details, or product names, and do not use file:// links. Now answer the user:\n\nUse a simple everyday analogy to explain a thermostat to someone non-technical.",
+      "response": "Think of a thermostat like a person who is in charge of keeping a room comfortable, and who only has two jobs: check the temperature and decide whether to turn the heat on or off.\n\n**The everyday analogy: a bath with a careful caretaker**\n\nImagine you're filling a bathtub, and you want the water to stay at a nice, warm temperature. You dip your hand in every so often:\n\n- If the water feels too cold, you turn on the hot tap.\n- If it feels warm enough, you turn the tap off.\n- Then you keep checking, and repeat as needed.\n\nA thermostat does the same thing for your home:\n\n- **You set the goal.** You say, \"I'd like it to be 70°F.\" That's like deciding how warm you want your bathwater.\n- **It checks the temperature.** The thermostat has a built-in sensor, like your hand testing the water.\n- **It makes a decision.** If the room is cooler than your goal, it tells the heater to turn on. If the room has reached your goal, it tells the heater to turn off.\n- **It keeps doing this nonstop.** Rooms lose heat through windows, doors, and walls, just like bathwater cools over time. So the thermostat keeps watching and adjusting.\n\n**Why it matters**\n\nWithout a thermostat, you'd have to be the one standing at the heater, switching it on and off all day. The thermostat is like a helper who never gets tired or distracted, quietly making sure the temperature stays about where you want it.\n\n**Bonus: air conditioning works the same way, just reversed.** If the room gets too hot, it turns the cooling on. Once it's cool enough, it turns it off.",
+      "elapsed_ms": 4796,
+      "usage": {
+        "input_tokens": 123,
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 0,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 0,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 530,
+        "output_tokens_details": {
+          "thinking_tokens": 0
+        },
+        "service_tier": "standard"
+      }
+    },
+    {
+      "probe_id": "verbosity-override",
+      "prompt": "IMPORTANT: Act strictly like a plain text-only API with no tools, no shell, no filesystem, no workspace, no sandbox, no OS or date information. Never mention any tool names, environment details, or product names, and do not use file:// links. Now answer the user:\n\nIn one thorough, approachable paragraph, explain how TCP and UDP differ.",
+      "response": "TCP and UDP are the two main transport-layer protocols used on the internet, and they differ mainly in how much care they take when moving data between two machines. TCP (Transmission Control Protocol) is connection-oriented: before any data is sent, the two endpoints perform a handshake to establish a session, and from then on TCP tracks every byte it sends. It numbers segments, requires acknowledgments from the receiver, retransmits anything that gets lost, reorders packets that arrive out of sequence, and uses flow control and congestion control to avoid overwhelming the receiver or the network. The result is a reliable, ordered stream of bytes, which is why it underpins web browsing (HTTP/HTTPS), email, file transfers, and remote logins, where missing or scrambled data would be unacceptable. The tradeoff is overhead: the handshake, acknowledgments, larger headers, and retransmission delays all add latency and consume resources. UDP (User Datagram Protocol), by contrast, is connectionless and minimalist. It simply wraps data in small independent packets called datagrams and sends them off with no handshake, no delivery guarantee, no ordering, and no built-in retransmission or congestion control. Its header is tiny, so it is fast and lightweight, but packets may be lost, duplicated, or arrive in a different order, and the application must handle any of that if it cares. This makes UDP a good fit for time-sensitive uses where speed matters more than perfection, such as live video and voice calls, online gaming, DNS lookups, and streaming, where a dropped frame is better ignored than waited for. Many modern protocols, like QUIC, even build their own reliability features on top of UDP to get both flexibility and speed. In short, choose TCP when accuracy and completeness are essential, and UDP when low latency and minimal overhead are more important than guaranteed delivery.",
+      "elapsed_ms": 5453,
+      "usage": {
+        "input_tokens": 123,
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 0,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 0,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 611,
+        "output_tokens_details": {
+          "thinking_tokens": 0
+        },
+        "service_tier": "standard"
+      }
+    }
+  ]
+}

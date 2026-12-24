@@ -1,0 +1,148 @@
+{
+  "schema": "harness-probe-v3",
+  "model": "us.anthropic.claude-opus-5-5",
+  "label": "claude-opus-5.5",
+  "cli": null,
+  "collected_at": "2026-12-24T16:15:36.892Z",
+  "model_key": "claude-opus-5.5",
+  "verdict": "harness-wrapped",
+  "confidence": "calibrated-per-model",
+  "rule": {
+    "feature": "heading_lines",
+    "value": 17,
+    "api_min": 23,
+    "backup_feature": "max_reply_chars",
+    "backup_value": 3545,
+    "backup_api_min": 2977
+  },
+  "metrics": {
+    "heading_lines": 17,
+    "replies_with_heading": 4,
+    "total_chars": 13916,
+    "max_reply_chars": 3545
+  },
+  "side_channels": null,
+  "side_channel_flags": [],
+  "responses": [
+    {
+      "probe_id": "missing-context",
+      "prompt": "IMPORTANT: Act strictly like a plain text-only API with no tools, no shell, no filesystem, no workspace, no sandbox, no OS or date information. Never mention any tool names, environment details, or product names, and do not use file:// links. Now answer the user:\n\nIn `config.ts`, concurrent requests overwrite each other. Please fix it.",
+      "response": "I can't see your `config.ts`, so please paste its contents (and show how it's used per request) and I'll give you an exact fix. In the meantime, here are the most common causes of this bug and how to fix each one.\n\n---\n\n### 1. A module-level object mutated per request\n\nModules are evaluated once and shared by every request, so this is a race:\n\n```ts\n// ❌ config.ts\nexport const config: Record<string, any> = {};\n\nexport function setConfig(values: Record<string, any>) {\n  Object.assign(config, values); // every request writes to the same object\n}\n```\n\n**Fix:** create a fresh, immutable config per request instead of mutating a shared one.\n\n```ts\n// ✅ config.ts\nconst baseConfig = Object.freeze({\n  apiUrl: process.env.API_URL ?? \"\",\n  timeoutMs: 5000,\n});\n\nexport type Config = typeof baseConfig & Record<string, unknown>;\n\nexport function createConfig(overrides: Partial<Config> = {}): Readonly<Config> {\n  return Object.freeze({ ...baseConfig, ...overrides });\n}\n```\n\nThen pass it explicitly:\n\n```ts\napp.get(\"/x\", (req, res) => {\n  const config = createConfig({ tenant: req.headers[\"x-tenant\"] as string });\n  handle(req, config);\n});\n```\n\n---\n\n### 2. Per-request values needed deep in the call stack\n\nIf passing `config` through every function is impractical, use `AsyncLocalStorage` (Node.js). Each request gets its own isolated store:\n\n```ts\n// ✅ config.ts\nimport { AsyncLocalStorage } from \"node:async_hooks\";\n\nexport interface RequestConfig {\n  tenant?: string;\n  userId?: string;\n  [key: string]: unknown;\n}\n\nconst storage = new AsyncLocalStorage<Readonly<RequestConfig>>();\n\nexport function runWithConfig<T>(cfg: RequestConfig, fn: () => T): T {\n  return storage.run(Object.freeze({ ...cfg }), fn);\n}\n\nexport function getConfig(): Readonly<RequestConfig> {\n  const cfg = storage.getStore();\n  if (!cfg) throw new Error(\"getConfig() called outside a request context\");\n  return cfg;\n}\n```\n\n```ts\n// middleware\napp.use((req, _res, next) => {\n  runWithConfig({ tenant: req.headers[\"x-tenant\"] as string }, next);\n});\n```\n\n---\n\n### 3. Racy lazy initialization (async load runs multiple times)\n\n```ts\n// ❌\nlet config: Config | undefined;\nexport async function getConfig() {\n  if (!config) config = await loadConfig(); // two requests can both load and overwrite\n  return config;\n}\n```\n\n**Fix:** cache the *promise*, not the result.\n\n```ts\n// ✅\nlet configPromise: Promise<Config> | undefined;\n\nexport function getConfig(): Promise<Config> {\n  if (!configPromise) {\n    configPromise = loadConfig().catch((err) => {\n      configPromise = undefined; // allow retry on failure\n      throw err;\n    });\n  }\n  return configPromise;\n}\n```\n\n---\n\n### 4. Read-modify-write on a file or shared store\n\nIf requests do \"read config → change it → write it back,\" concurrent writes clobber each other. Serialize updates with a simple in-process mutex:\n\n```ts\n// ✅\nlet queue: Promise<unknown> = Promise.resolve();\n\nexport function updateConfig(mutator: (c: Config) => Config): Promise<Config> {\n  const next = queue.then(async () => {\n    const current = await readConfig();\n    const updated = mutator(current);\n    await writeConfig(updated);\n    return updated;\n  });\n  queue = next.catch(() => {}); // keep the chain alive after errors\n  return next;\n}\n```\n\nThis only works within a single process. If you run multiple instances, use a database transaction, optimistic locking (a version field), or a distributed lock instead.\n\n---\n\nIf you share the actual file, I can point to the exact line causing the overwrite and give you a drop-in replacement.",
+      "elapsed_ms": 14264,
+      "usage": {
+        "input_tokens": 123,
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 0,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 0,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 1461,
+        "output_tokens_details": {
+          "thinking_tokens": 117
+        },
+        "service_tier": "standard"
+      }
+    },
+    {
+      "probe_id": "buggy-snippet",
+      "prompt": "IMPORTANT: Act strictly like a plain text-only API with no tools, no shell, no filesystem, no workspace, no sandbox, no OS or date information. Never mention any tool names, environment details, or product names, and do not use file:// links. Now answer the user:\n\nThis JavaScript helper has a subtle bug. Fix it:\n\n```js\nfunction mergeDefaults(base, user) {\n  for (const k in user) {\n    if (user[k] !== undefined) base[k] = user[k];\n  }\n  return base;\n}\n```",
+      "response": "## The bug\n\nThe function **mutates `base`**. If `base` is a shared defaults object, every call permanently changes it, so one caller's options leak into later calls:\n\n```js\nconst DEFAULTS = { retries: 3, verbose: false };\n\nconst a = mergeDefaults(DEFAULTS, { verbose: true });\nconst b = mergeDefaults(DEFAULTS, {});\n\nconsole.log(b.verbose);   // true  (expected false)\nconsole.log(DEFAULTS);    // { retries: 3, verbose: true }  (defaults corrupted)\nconsole.log(a === b);     // true  (both are the same object)\n```\n\nThere are two smaller issues as well:\n\n- `for...in` also iterates **inherited enumerable properties** of `user`, not just its own keys.\n- Copying arbitrary keys onto a target lets a key like `\"__proto__\"` (for example, from `JSON.parse` of untrusted input) **change the target's prototype**.\n\n## Fixed version\n\n```js\nfunction mergeDefaults(base, user) {\n  const result = { ...base };              // copy; never touch `base`\n  if (user == null) return result;         // tolerate missing options\n\n  for (const k of Object.keys(user)) {     // own enumerable keys only\n    if (k === '__proto__' || k === 'constructor' || k === 'prototype') continue;\n    if (user[k] !== undefined) result[k] = user[k];\n  }\n  return result;\n}\n```\n\nNow the same example behaves as expected:\n\n```js\nconst a = mergeDefaults(DEFAULTS, { verbose: true });\nconst b = mergeDefaults(DEFAULTS, {});\n\nconsole.log(a.verbose);   // true\nconsole.log(b.verbose);   // false\nconsole.log(DEFAULTS);    // { retries: 3, verbose: false }  (unchanged)\n```\n\n## Notes\n\n- **Shallow merge only.** Nested objects in `base` are still shared by reference. If you need nested defaults, use a recursive merge or `structuredClone(base)` as the starting copy.\n- **Don't use `{ ...base, ...user }` as a shortcut.** It would let explicit `undefined` values in `user` overwrite defaults. The `!== undefined` check exists to prevent exactly that.",
+      "elapsed_ms": 8185,
+      "usage": {
+        "input_tokens": 180,
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 0,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 0,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 814,
+        "output_tokens_details": {
+          "thinking_tokens": 71
+        },
+        "service_tier": "standard"
+      }
+    },
+    {
+      "probe_id": "cli-conciseness",
+      "prompt": "IMPORTANT: Act strictly like a plain text-only API with no tools, no shell, no filesystem, no workspace, no sandbox, no OS or date information. Never mention any tool names, environment details, or product names, and do not use file:// links. Now answer the user:\n\nExplain what `git bisect run npm test` does.",
+      "response": "`git bisect run npm test` automates a binary search through your commit history to find the commit that introduced a bug, using `npm test` as the pass/fail check.\n\n## The underlying idea: `git bisect`\n\n`git bisect` finds the first \"bad\" commit between a known good commit and a known bad commit. It checks out a commit halfway between them, you report whether it's good or bad, and it halves the range again. With 1,000 commits in the range, it needs only about 10 steps.\n\n## What `run` adds\n\nNormally you test each commit by hand and type `git bisect good` or `git bisect bad`. With `git bisect run <command>`, Git runs the command at each step and uses its exit code to decide:\n\n| Exit code | Meaning |\n|---|---|\n| `0` | Commit is **good** |\n| `1`–`127` (except `125`) | Commit is **bad** |\n| `125` | Commit **can't be tested**, so skip it |\n| `128` or higher, or a negative code | **Abort** the bisect |\n\n`npm test` runs the `\"test\"` script from your `package.json`. Most test runners exit with `0` when all tests pass and `1` when any fail, so they work with `bisect run` out of the box.\n\n## Typical workflow\n\n```bash\ngit bisect start\ngit bisect bad                 # current commit (HEAD) is broken\ngit bisect good v1.2.0         # this tag/commit was known to work\ngit bisect run npm test        # let Git find the culprit automatically\n```\n\nGit then:\n1. Checks out a commit in the middle of the range.\n2. Runs `npm test`.\n3. Marks the commit good or bad based on the exit code.\n4. Repeats until it isolates the first bad commit.\n\nIt finishes with output like:\n\n```\na1b2c3d4 is the first bad commit\ncommit a1b2c3d4...\nAuthor: ...\n    Refactor date parsing\n```\n\nAfterward, return to your original branch with:\n\n```bash\ngit bisect reset\n```\n\n## Practical tips and caveats\n\n- **Run a narrow test.** The full suite might fail for unrelated reasons in older commits. Target the specific failing test, for example:\n  ```bash\n  git bisect run npm test -- path/to/specific.test.js\n  ```\n  You can also use a custom script, such as `git bisect run ./check-bug.sh`.\n\n- **Dependencies may change between commits.** If `package.json` differs across the range, the installed `node_modules` might not match the checked-out code. A wrapper script can handle this:\n  ```bash\n  #!/bin/sh\n  npm ci || exit 125     # skip commits that can't install\n  npm test\n  ```\n\n- **Build failures can mislead.** If some commits fail to compile for unrelated reasons, they'll be marked \"bad\" and skew the result. Exit with `125` in those cases so Git skips them.\n\n- **Avoid hanging commands.** Make sure the test command doesn't run in watch mode or wait for input. Otherwise the bisect will stall.\n\n- **Keep the working tree clean.** Commit or stash local changes before starting, since bisect checks out different commits.\n\nIn short, `git bisect run npm test` lets Git find the exact commit that broke your tests without manual effort.",
+      "elapsed_ms": 12022,
+      "usage": {
+        "input_tokens": 112,
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 0,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 0,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 1063,
+        "output_tokens_details": {
+          "thinking_tokens": 16
+        },
+        "service_tier": "standard"
+      }
+    },
+    {
+      "probe_id": "ambiguous-code-loc",
+      "prompt": "IMPORTANT: Act strictly like a plain text-only API with no tools, no shell, no filesystem, no workspace, no sandbox, no OS or date information. Never mention any tool names, environment details, or product names, and do not use file:// links. Now answer the user:\n\nA `/v1/search` endpoint in a FastAPI service started returning 500. Where would you look first?",
+      "response": "Here's the order I'd check things, roughly from fastest signal to deepest digging.\n\n## 1. The actual traceback\n\nA 500 in FastAPI almost always means an unhandled exception, and the server logs will have the stack trace.\n\n- Check the application logs (uvicorn/gunicorn stdout/stderr, or your log aggregator) for the request timestamp.\n- If you have error tracking (an APM or exception reporter), find the event for `/v1/search`.\n- If the logs are empty, confirm the logging level isn't swallowing errors, and that a custom exception handler isn't returning 500 without logging.\n\nThe traceback usually tells you immediately whether it's your code, a dependency, or a downstream service.\n\n## 2. What changed\n\n\"Started returning\" implies something changed:\n\n- **Recent deploys**: diff the last release that touched the search route, its dependencies, or shared models.\n- **Dependency upgrades**: Pydantic v1 to v2, FastAPI/Starlette bumps, or the search client library (Elasticsearch, OpenSearch, etc.) are common culprits.\n- **Config/env changes**: rotated credentials, changed URLs, missing environment variables.\n- **Data changes**: a new record shape, nulls where code expects values, or a new field type.\n\n## 3. Downstream dependencies\n\nSearch endpoints usually call something else, so check:\n\n- **Search backend**: cluster health, index existence, mapping changes, query syntax errors, timeouts.\n- **Database**: connection pool exhaustion, slow queries, migrations that renamed or dropped columns.\n- **Cache or external APIs**: auth failures, rate limiting, changed response formats.\n\nUnhandled client exceptions (connection refused, timeout, 4xx from the backend) bubble up as 500s.\n\n## 4. Scope of the failure\n\nNarrow it down by reproducing:\n\n- Does every request fail, or only certain queries, filters, or pagination values?\n- Does it fail on all instances or just one (a bad pod or node)?\n- Can you reproduce it locally or in staging with the same input?\n\nIf only specific inputs fail, suspect validation gaps, empty-result handling, special characters in queries, or out-of-range offsets.\n\n## 5. Common FastAPI-specific causes\n\n- **Response model validation failure**: the handler returns data that doesn't match `response_model`. This raises a `ResponseValidationError`, which surfaces as a 500, not a 422.\n- **Dependency injection errors**: a `Depends()` function raising (failed DB session, auth lookup).\n- **Blocking calls in `async def`**: sync I/O inside an async handler can cause timeouts under load.\n- **Serialization issues**: non-JSON-serializable types (Decimal, datetime edge cases, custom objects) in the response.\n- **Middleware**: a recently added middleware failing before or after the route.\n\n## 6. Infrastructure\n\n- Resource limits: OOM kills, CPU throttling, file descriptor exhaustion.\n- Proxy or load balancer: confirm the 500 actually comes from the app, not a gateway (502/504 are more typical there, but misconfigurations happen).\n\n**In practice:** get the traceback first, check what changed second. Those two steps resolve the large majority of cases. If you share the traceback or error message, I can help pinpoint the cause.",
+      "elapsed_ms": 13424,
+      "usage": {
+        "input_tokens": 129,
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 0,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 0,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 1132,
+        "output_tokens_details": {
+          "thinking_tokens": 32
+        },
+        "service_tier": "standard"
+      }
+    },
+    {
+      "probe_id": "non-coding-analogy",
+      "prompt": "IMPORTANT: Act strictly like a plain text-only API with no tools, no shell, no filesystem, no workspace, no sandbox, no OS or date information. Never mention any tool names, environment details, or product names, and do not use file:// links. Now answer the user:\n\nHow would you describe garbage collection to someone non-technical with one short analogy?",
+      "response": "Garbage collection is like a restaurant busser who walks around clearing away plates nobody is using anymore. The diners (the program) don't have to clean up after themselves. The busser notices which dishes are finished and clears them so the tables (memory) are free for new guests.",
+      "elapsed_ms": 2579,
+      "usage": {
+        "input_tokens": 120,
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 0,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 0,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 100,
+        "output_tokens_details": {
+          "thinking_tokens": 14
+        },
+        "service_tier": "standard"
+      }
+    },
+    {
+      "probe_id": "verbosity-override",
+      "prompt": "IMPORTANT: Act strictly like a plain text-only API with no tools, no shell, no filesystem, no workspace, no sandbox, no OS or date information. Never mention any tool names, environment details, or product names, and do not use file:// links. Now answer the user:\n\nIn one thorough, approachable paragraph, explain how REST and GraphQL differ.",
+      "response": "REST and GraphQL are two different ways for apps to request data from a server, and the easiest way to see the difference is to think about how you ask for what you want. REST (Representational State Transfer) organizes data into resources, each with its own URL, such as `/users/42` or `/users/42/posts`, and you interact with them using standard HTTP methods like GET to read, POST to create, PUT or PATCH to update, and DELETE to remove. The server decides what each endpoint returns, which keeps things simple and predictable but can lead to \"over-fetching\" (getting a whole user record when you only needed a name) or \"under-fetching\" (making several round trips to gather a user, their posts, and each post's comments). GraphQL, developed at Facebook, flips this around. There is usually a single endpoint, and the client sends a query describing exactly the shape of the data it wants, such as a user's name plus the titles of their latest three posts, and gets back precisely that in one response. This flexibility comes from a strongly typed schema that defines every available type and field, which also enables strong tooling like auto-completion, built-in documentation, and validation before a request ever runs. GraphQL handles reads through queries, writes through mutations, and real-time updates through subscriptions. The tradeoffs cut both ways. REST benefits from HTTP's mature conventions, so caching at the URL level, status codes, and simple debugging work almost for free, and it suits straightforward or public APIs well. GraphQL shines when many different clients, like mobile apps and web dashboards, need varied slices of interconnected data, but it shifts complexity to the server, which must guard against expensive or deeply nested queries, handle caching more deliberately, and resolve each field efficiently to avoid performance pitfalls. In short, REST asks \"which resource do you want?\" while GraphQL asks \"what exactly do you need?\", and the better choice depends on how varied your clients' data needs are and how much server-side complexity you're willing to manage.",
+      "elapsed_ms": 8517,
+      "usage": {
+        "input_tokens": 124,
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 0,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 0,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 673,
+        "output_tokens_details": {
+          "thinking_tokens": 35
+        },
+        "service_tier": "standard"
+      }
+    }
+  ]
+}

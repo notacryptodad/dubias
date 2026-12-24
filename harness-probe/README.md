@@ -169,3 +169,27 @@ node harness-probe/detect-harness.mjs --input harness-probe/results-v2/api-bedro
 # Validate thresholds across all 66 saved v2 runs (currently 66/66 = 100.0%)
 node harness-probe/detect-harness.mjs --validate harness-probe/results-v2
 ```
+
+### v3 out-of-sample check: Bedrock and Claude Code (2026-12-25)
+
+The 66/66 `--validate` score is in-sample: the thresholds were fitted on those runs. Live v3 runs draw fresh randomized prompts from `probe-pool.mjs`, so they test the thresholds out of sample. Saved under `results-v3/`:
+
+```sh
+# Bare Bedrock (new --api bedrock transport, SigV4 via the aws CLI), 3 rounds, normal + masked
+node harness-probe/detect-harness.mjs -a bedrock -m us.anthropic.claude-opus-5-5 -l claude-opus-5.5 --side-channels -o …
+node harness-probe/detect-harness.mjs -a bedrock --mask -m us.anthropic.claude-opus-5-5 -l claude-opus-5.5 -o …
+# Claude Code (new --cli claude-code, permission mode dontAsk, clean detached worktree), normal/--bare x normal/--mask, 2 rounds
+node harness-probe/detect-harness.mjs --cli claude-code [--bare] [--mask] --cwd <clean-worktree> -m us.anthropic.claude-opus-5-5 -l claude-opus-5.5 -o …
+```
+
+**Text verdicts: 27/42 correct.** The per-model thresholds do not survive randomized prompts:
+
+| Model | Bare API runs correct | Harness runs correct | Why |
+| --- | --- | --- | --- |
+| Sonnet 5.5 | 6/6 | 6/8 | masked `claude-code-bare` writes 7 and 9 headings (threshold 5) |
+| Opus 5.5 | 1/6 | 8/8 | bare API headings drop to 17–22 on randomized prompts (threshold 23); masked API 17/29/20 |
+| Haiku 5.5 | 4/6 | 2/8 | `total_chars` depends on the prompt draw; Claude Code Haiku writes 6.6k–10k chars (threshold 7254) |
+
+Refitting on these 42 runs still leaves overlap for Opus (best `heading_lines >= 17`, 1 error) and Haiku (best 4 errors); only Sonnet `replies_with_heading >= 2` separates, again in-sample. The text signal is weak evidence on its own.
+
+**Side channels: clean on every bare-API run (9/9), after a fix.** `detect-harness.mjs` requested `thinking: {type: "enabled", budget_tokens: 1024}`, which Claude 4.6+ rejects (`"thinking.type.enabled" is not supported for this model. Use "thinking.type.adaptive" and "output_config.effort"`), so every genuine Claude 5.5 endpoint would have been flagged `missing_or_short_thinking_signature`. The check now sends adaptive thinking at effort `high` with a prompt that needs reasoning, and treats "no thinking block" as inconclusive (adaptive Sonnet 5.5 skipped thinking in 3/3 runs even at `high`). Observed on bare Bedrock: 10 input tokens for `"hi"`, `max_tokens: 12` and custom stop honored, cache creation/read fields present, Opus/Haiku signatures 920–1116 chars and turn-2 replay accepted. The side channels need an HTTP endpoint, so they could not be exercised against the CLI harnesses here.

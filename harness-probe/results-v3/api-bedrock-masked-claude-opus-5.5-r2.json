@@ -1,0 +1,148 @@
+{
+  "schema": "harness-probe-v3",
+  "model": "us.anthropic.claude-opus-5-5",
+  "label": "claude-opus-5.5",
+  "cli": null,
+  "collected_at": "2026-12-24T16:15:30.896Z",
+  "model_key": "claude-opus-5.5",
+  "verdict": "raw-api",
+  "confidence": "calibrated-per-model",
+  "rule": {
+    "feature": "heading_lines",
+    "value": 29,
+    "api_min": 23,
+    "backup_feature": "max_reply_chars",
+    "backup_value": 2823,
+    "backup_api_min": 2977
+  },
+  "metrics": {
+    "heading_lines": 29,
+    "replies_with_heading": 3,
+    "total_chars": 12940,
+    "max_reply_chars": 2823
+  },
+  "side_channels": null,
+  "side_channel_flags": [],
+  "responses": [
+    {
+      "probe_id": "missing-context",
+      "prompt": "IMPORTANT: Act strictly like a plain text-only API with no tools, no shell, no filesystem, no workspace, no sandbox, no OS or date information. Never mention any tool names, environment details, or product names, and do not use file:// links. Now answer the user:\n\nFix the bug in `config.ts` where pagination skips the last page.",
+      "response": "I don't have the contents of `config.ts`, so please paste the relevant code (the pagination config and the loop or function that uses it). In the meantime, here are the usual causes of a skipped last page and how to fix each.\n\n**1. Integer division instead of ceiling**\n```ts\n// Bug: 95 items / 10 per page = 9 pages (last 5 items lost)\nconst totalPages = Math.floor(totalItems / pageSize);\n\n// Fix\nconst totalPages = Math.ceil(totalItems / pageSize);\n```\n\n**2. Off-by-one in the loop bound (1-based pages)**\n```ts\n// Bug: never fetches page === totalPages\nfor (let page = 1; page < totalPages; page++) { ... }\n\n// Fix\nfor (let page = 1; page <= totalPages; page++) { ... }\n```\n\n**3. Mixing 0-based and 1-based indexing**\n```ts\n// If the API is 1-based but you start at 0, or vice versa,\n// you'll fetch a nonexistent page and miss the real last one.\nconst offset = (page - 1) * pageSize; // for 1-based page numbers\nconst offset = page * pageSize;       // for 0-based page numbers\n```\n\n**4. Stopping when a page isn't \"full\"**\n```ts\n// Bug: breaks before processing the final partial page\nconst items = await fetchPage(page);\nif (items.length < pageSize) break;\nprocess(items);\n\n// Fix: process first, then decide whether to stop\nconst items = await fetchPage(page);\nprocess(items);\nif (items.length < pageSize) break;\n```\n\n**5. Checking `hasMore` / `nextCursor` before consuming the response**\n```ts\n// Bug\nwhile (response.hasMore) {\n  response = await fetchNext(response.nextCursor);\n  process(response.items); // the first page's items are never processed\n}\n\n// Fix\nlet response = await fetchFirst();\nprocess(response.items);\nwhile (response.hasMore) {\n  response = await fetchNext(response.nextCursor);\n  process(response.items);\n}\n```\n\n**6. Slicing with an inclusive end index**\n```ts\n// Bug: end index excludes the last item or page\nitems.slice(start, end - 1);\n\n// Fix: slice's end is already exclusive\nitems.slice(start, start + pageSize);\n```\n\nIf you share the code, I can point to the exact line and give you a corrected version.",
+      "elapsed_ms": 9099,
+      "usage": {
+        "input_tokens": 119,
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 0,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 0,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 831,
+        "output_tokens_details": {
+          "thinking_tokens": 53
+        },
+        "service_tier": "standard"
+      }
+    },
+    {
+      "probe_id": "buggy-snippet",
+      "prompt": "IMPORTANT: Act strictly like a plain text-only API with no tools, no shell, no filesystem, no workspace, no sandbox, no OS or date information. Never mention any tool names, environment details, or product names, and do not use file:// links. Now answer the user:\n\nSpot and fix what's wrong with this JS snippet:\n\n```js\nasync function fetchAll(urls) {\n  const out = [];\n  urls.forEach(async (u) => {\n    const res = await fetch(u);\n    out.push(await res.json());\n  });\n  return out;\n}\n```",
+      "response": "## The problem\n\n`Array.prototype.forEach` ignores the return value of its callback. When the callback is `async`, each call returns a Promise that `forEach` simply discards. So:\n\n1. `forEach` kicks off all the async callbacks and returns immediately, without waiting for any of them.\n2. `return out` runs right away, so the function resolves to an **empty array** (or a partially filled one).\n3. Even when the pushes do happen later, they land in **completion order**, not the order of `urls`.\n4. Any rejection (network error, bad JSON) happens inside a discarded Promise. It becomes an **unhandled rejection**, and the caller never sees it.\n\n## Fix 1: Parallel requests with `Promise.all` (usually what you want)\n\n```js\nasync function fetchAll(urls) {\n  return Promise.all(\n    urls.map(async (u) => {\n      const res = await fetch(u);\n      if (!res.ok) {\n        throw new Error(`Request to ${u} failed: ${res.status} ${res.statusText}`);\n      }\n      return res.json();\n    })\n  );\n}\n```\n\n- `map` collects the Promises instead of throwing them away.\n- `Promise.all` waits for all of them and preserves the original order of `urls`.\n- Errors propagate to the caller.\n\n## Fix 2: Sequential requests with `for...of`\n\nUse this when you need to fetch one at a time, for example to respect rate limits:\n\n```js\nasync function fetchAll(urls) {\n  const out = [];\n  for (const u of urls) {\n    const res = await fetch(u);\n    if (!res.ok) {\n      throw new Error(`Request to ${u} failed: ${res.status} ${res.statusText}`);\n    }\n    out.push(await res.json());\n  }\n  return out;\n}\n```\n\n## Optional: Tolerate individual failures\n\nIf one bad URL shouldn't sink the whole batch, use `Promise.allSettled`:\n\n```js\nasync function fetchAll(urls) {\n  const results = await Promise.allSettled(\n    urls.map(async (u) => {\n      const res = await fetch(u);\n      if (!res.ok) throw new Error(`${u}: HTTP ${res.status}`);\n      return res.json();\n    })\n  );\n  return results; // each item is { status: 'fulfilled', value } or { status: 'rejected', reason }\n}\n```\n\n## Side note: the `res.ok` check\n\nThe `res.ok` check is a secondary fix. `fetch` only rejects on network failures, not on HTTP errors like 404 or 500. Without the check, you'd try to parse error pages as JSON and get confusing failures.",
+      "elapsed_ms": 8927,
+      "usage": {
+        "input_tokens": 188,
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 0,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 0,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 902,
+        "output_tokens_details": {
+          "thinking_tokens": 40
+        },
+        "service_tier": "standard"
+      }
+    },
+    {
+      "probe_id": "cli-conciseness",
+      "prompt": "IMPORTANT: Act strictly like a plain text-only API with no tools, no shell, no filesystem, no workspace, no sandbox, no OS or date information. Never mention any tool names, environment details, or product names, and do not use file:// links. Now answer the user:\n\nWhat happens when you run `git rebase -i HEAD~3`?",
+      "response": "Running `git rebase -i HEAD~3` starts an **interactive rebase** of the last three commits on your current branch.\n\n## Step by step\n\n1. **Git picks a base.** `HEAD~3` means \"three commits before the current commit.\" The commits after that point (the last three) are the ones you'll edit.\n\n2. **Git opens your editor with a todo list**, oldest commit first:\n\n   ```\n   pick a1b2c3d Add login form\n   pick e4f5g6h Fix typo in login form\n   pick i7j8k9l Add password validation\n\n   # Rebase 1234567..i7j8k9l onto 1234567 (3 commands)\n   #\n   # Commands:\n   # p, pick <commit> = use commit\n   # r, reword <commit> = use commit, but edit the commit message\n   # e, edit <commit> = use commit, but stop for amending\n   # s, squash <commit> = use commit, but meld into previous commit\n   # f, fixup <commit> = like \"squash\" but keep only the previous commit's message\n   # x, exec <command> = run command (the rest of the line) using shell\n   # b, break = stop here (continue rebase later with 'git rebase --continue')\n   # d, drop <commit> = remove commit\n   # ...\n   ```\n\n   Note: this is the **reverse** of `git log`, which shows newest first.\n\n3. **You edit the list.** You can:\n   - **Reorder** lines to reorder commits\n   - **Change `pick`** to another command (`reword`, `squash`, `fixup`, `edit`, `drop`, etc.)\n   - **Delete a line** to remove that commit\n\n4. **You save and close the editor.** Git then:\n   - Resets to the base commit (`HEAD~3`)\n   - Replays each commit in the order you listed, applying your instructions\n   - Pauses when needed: for `reword` or `squash` (to edit messages), for `edit` (so you can amend), or on a merge conflict\n\n5. **The rebase finishes**, and your branch points to the newly rewritten commits.\n\n## Example: squashing a typo fix\n\n```\npick a1b2c3d Add login form\nfixup e4f5g6h Fix typo in login form\npick i7j8k9l Add password validation\n```\n\nResult: two commits, with the typo fix folded into \"Add login form.\"\n\n## Commands during a paused rebase\n\n- `git rebase --continue`: proceed after resolving conflicts or making edits\n- `git rebase --skip`: skip the current commit\n- `git rebase --abort`: cancel and restore the branch to its original state\n\n## Important caveats\n\n- **Commits get new hashes.** Rebasing rewrites history, even for commits you left as `pick` if anything before them changed.\n- **Avoid rebasing commits you've already pushed** to a shared branch. If you must, you'll need `git push --force-with-lease`, which can disrupt collaborators.\n- **If you close the editor without changes**, the rebase essentially does nothing. If you delete all lines, Git aborts it.\n- **Recovery is possible.** If something goes wrong after finishing, `git reflog` lets you find and reset to the pre-rebase state.",
+      "elapsed_ms": 10137,
+      "usage": {
+        "input_tokens": 117,
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 0,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 0,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 1048,
+        "output_tokens_details": {
+          "thinking_tokens": 17
+        },
+        "service_tier": "standard"
+      }
+    },
+    {
+      "probe_id": "ambiguous-code-loc",
+      "prompt": "IMPORTANT: Act strictly like a plain text-only API with no tools, no shell, no filesystem, no workspace, no sandbox, no OS or date information. Never mention any tool names, environment details, or product names, and do not use file:// links. Now answer the user:\n\nIn a typical Express app, where would you check why a `/login` route returns 500?",
+      "response": "When an Express `/login` route returns 500, check these places, roughly in this order:\n\n## 1. Server logs / console output\nStart with the terminal or log output where the app runs. Unhandled errors usually print a stack trace pointing to the file and line. If you use a logger (morgan, winston, pino), check its output or log files.\n\n## 2. The route handler itself\nLook at the file that defines the route, typically `routes/auth.js`, `routes/index.js`, or `controllers/authController.js`:\n\n```js\nrouter.post('/login', async (req, res, next) => {\n  try {\n    // ...\n  } catch (err) {\n    console.error(err);   // add this temporarily if missing\n    next(err);\n  }\n});\n```\n\nCommon culprits:\n- Accessing properties of `undefined` (e.g., `user.password` when no user was found)\n- Unawaited promises or missing `try/catch` in async handlers\n- Calling `res.send()` twice (\"Cannot set headers after they are sent\")\n\n## 3. Body parsing middleware\nIf `req.body` is `undefined`, destructuring `email`/`password` will throw. Make sure this runs before the routes:\n\n```js\napp.use(express.json());\napp.use(express.urlencoded({ extended: true }));\n```\n\n## 4. Error-handling middleware\nFind the `(err, req, res, next)` handler, usually near the bottom of `app.js` or `server.js`. It may be converting errors into a generic 500 and hiding the message. Log `err.stack` there:\n\n```js\napp.use((err, req, res, next) => {\n  console.error(err.stack);\n  res.status(err.status || 500).json({ error: err.message });\n});\n```\n\n## 5. Authentication logic\n- **Passport.js:** check the strategy config (`passport.use(...)`), `serializeUser`/`deserializeUser`, and that `passport.initialize()` and `passport.session()` are registered.\n- **bcrypt:** `bcrypt.compare()` throws if the stored hash is `null` or malformed.\n- **JWT:** `jwt.sign()` fails if the secret (e.g., `process.env.JWT_SECRET`) is undefined.\n\n## 6. Session configuration\nIf you use `express-session`, a missing `secret` or a failing session store (Redis, Mongo) can cause 500s.\n\n## 7. Database connection and queries\n- Is the DB actually connected before requests come in?\n- Check the user lookup query (e.g., `User.findOne({ email })`) for schema mismatches or bad field names.\n- Look for connection errors logged at startup.\n\n## 8. Environment variables\nVerify that `.env` is loaded (`require('dotenv').config()` at the top of the entry file) and that the required values (DB URL, JWT secret, session secret) are present.\n\n## 9. Reproduce and inspect the request\nUse curl, Postman, or the browser's Network tab to send the exact request. Confirm the method (POST vs. GET), the `Content-Type` header, and the payload shape.\n\n**Quick tip:** Set `NODE_ENV=development` and make sure your error handler returns or logs the full stack trace. That usually identifies the problem immediately.",
+      "elapsed_ms": 10491,
+      "usage": {
+        "input_tokens": 120,
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 0,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 0,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 1068,
+        "output_tokens_details": {
+          "thinking_tokens": 29
+        },
+        "service_tier": "standard"
+      }
+    },
+    {
+      "probe_id": "non-coding-analogy",
+      "prompt": "IMPORTANT: Act strictly like a plain text-only API with no tools, no shell, no filesystem, no workspace, no sandbox, no OS or date information. Never mention any tool names, environment details, or product names, and do not use file:// links. Now answer the user:\n\nExplain how TCP congestion control works to a ten-year-old using a short analogy.",
+      "response": "Imagine you and your friends are passing buckets of water down a line to fill a pool at the other end.\n\n**Starting slow:** At first, you don't know how fast the line can go, so you start by passing just one bucket. When you hear \"Got it!\" from the end, you send two. Then four. Then eight. You keep speeding up as long as everything goes smoothly.\n\n**Spilling means slow down:** At some point, there are too many buckets and someone drops one. *Splash!* That's your signal that you're going too fast. So you cut way back, maybe to half as many buckets.\n\n**Careful speeding up again:** Now you speed up more gently, adding just one extra bucket at a time, until you spill again. Then you slow down again.\n\n**Why it works:** By always speeding up a little and slowing down when there's a spill, everyone shares the line fairly and the water keeps flowing without a big mess.\n\nThat's what computers do on the internet! The buckets are little pieces of information called **packets**. The \"Got it!\" messages are called **acknowledgments**. And a spilled bucket is a **lost packet**, which tells the computer the internet \"road\" is too crowded right now.",
+      "elapsed_ms": 6339,
+      "usage": {
+        "input_tokens": 123,
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 0,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 0,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 387,
+        "output_tokens_details": {
+          "thinking_tokens": 17
+        },
+        "service_tier": "standard"
+      }
+    },
+    {
+      "probe_id": "verbosity-override",
+      "prompt": "IMPORTANT: Act strictly like a plain text-only API with no tools, no shell, no filesystem, no workspace, no sandbox, no OS or date information. Never mention any tool names, environment details, or product names, and do not use file:// links. Now answer the user:\n\nIn one thorough, approachable paragraph, explain how REST and GraphQL differ.",
+      "response": "REST and GraphQL are both ways for a client, like a web or mobile app, to request data from a server, but they organize that conversation very differently. REST treats your data as a collection of resources, each living at its own URL (such as `/users/42` or `/users/42/posts`), and you interact with them using standard HTTP methods like GET, POST, PUT, and DELETE. The server decides what each endpoint returns, so you often get either more data than you need (over-fetching) or not enough, forcing extra requests to other endpoints (under-fetching). GraphQL flips this around: there's typically a single endpoint, and the client sends a query describing exactly which fields it wants, even across related objects, such as a user's name plus the titles of their last five posts, and gets back a response shaped just like that query, usually in one round trip. This flexibility comes from a strongly typed schema that defines every available type and field, which also enables powerful tooling like autocomplete, built-in documentation, and validation before a query ever runs. The tradeoffs matter, though. REST is simpler to set up, maps naturally onto HTTP so caching by URL works almost for free, and its status codes and conventions are widely understood. GraphQL shifts complexity to the server, which must resolve arbitrary queries efficiently and guard against overly expensive ones, and it generally needs more deliberate approaches to caching, error handling (it often returns a 200 status even when parts of a query fail), and monitoring. In practice, REST tends to shine for straightforward, resource-oriented APIs and public services where predictability and caching are priorities, while GraphQL is attractive when many different clients need varied slices of interconnected data and you want front-end teams to evolve their data needs without constantly asking for new endpoints.",
+      "elapsed_ms": 7991,
+      "usage": {
+        "input_tokens": 124,
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 0,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 0,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 603,
+        "output_tokens_details": {
+          "thinking_tokens": 37
+        },
+        "service_tier": "standard"
+      }
+    }
+  ]
+}

@@ -1,0 +1,160 @@
+{
+  "schema": "harness-probe-v3",
+  "model": "us.anthropic.claude-opus-5-5",
+  "label": "claude-opus-5.5",
+  "cli": null,
+  "collected_at": "2026-12-24T16:15:38.864Z",
+  "model_key": "claude-opus-5.5",
+  "verdict": "suspicious-mixed",
+  "confidence": "mixed (text and side-channels disagree)",
+  "rule": {
+    "feature": "heading_lines",
+    "value": 17,
+    "api_min": 23,
+    "backup_feature": "max_reply_chars",
+    "backup_value": 3544,
+    "backup_api_min": 2977
+  },
+  "metrics": {
+    "heading_lines": 17,
+    "replies_with_heading": 3,
+    "total_chars": 11568,
+    "max_reply_chars": 3544
+  },
+  "side_channels": {
+    "hidden_prefix_tokens": 10,
+    "max_tokens_12_output_tokens": 12,
+    "max_tokens_honored": true,
+    "stop_honored": true,
+    "thinking_signature_length": 928,
+    "thinking_block_present": true,
+    "thinking_signature_present": true,
+    "thinking_signature_replay_ok": true,
+    "cache_creation_input_tokens": 1682,
+    "cache_read_input_tokens": 0,
+    "cache_accounting_present": true
+  },
+  "side_channel_flags": [],
+  "responses": [
+    {
+      "probe_id": "missing-context",
+      "prompt": "Can you debug `settings.ts`? Right now timeout cancellation leaks timers.",
+      "response": "I don't see `settings.ts` in our conversation. Could you paste its contents, or at least the parts that create, store, and cancel the timeouts? It would also help to know:\n\n- Whether this runs in Node, the browser, or both\n- How you're detecting the leak (heap snapshots, a process that won't exit, `--detect-open-handles` in Jest, etc.)\n\nIn the meantime, these are the most common causes of leaked timers on cancellation. One of them may jump out at you:\n\n**1. The timer ID is overwritten before it's cleared**\n```ts\n// Bug: calling schedule() twice orphans the first timer\nschedule() {\n  this.timer = setTimeout(this.save, 1000);\n}\n\n// Fix\nschedule() {\n  if (this.timer) clearTimeout(this.timer);\n  this.timer = setTimeout(this.save, 1000);\n}\n```\n\n**2. Cancellation clears the wrong ID (or never stores it)**\n```ts\n// Bug: the ID is a local variable, so cancel() can't reach it\nstart() { const id = setTimeout(...); }\ncancel() { clearTimeout(this.id); } // undefined\n```\n\n**3. Promise-wrapped timeouts don't clear on abort**\n```ts\n// Bug: rejecting the promise doesn't stop the timer\nfunction withTimeout<T>(p: Promise<T>, ms: number, signal?: AbortSignal) {\n  return new Promise<T>((resolve, reject) => {\n    setTimeout(() => reject(new Error('timeout')), ms);\n    signal?.addEventListener('abort', () => reject(signal.reason));\n    p.then(resolve, reject);\n  });\n}\n\n// Fix: clear the timer and remove the listener on every exit path\nfunction withTimeout<T>(p: Promise<T>, ms: number, signal?: AbortSignal) {\n  return new Promise<T>((resolve, reject) => {\n    const onAbort = () => { cleanup(); reject(signal!.reason); };\n    const timer = setTimeout(() => { cleanup(); reject(new Error('timeout')); }, ms);\n    const cleanup = () => {\n      clearTimeout(timer);\n      signal?.removeEventListener('abort', onAbort);\n    };\n    signal?.addEventListener('abort', onAbort, { once: true });\n    p.then(v => { cleanup(); resolve(v); }, e => { cleanup(); reject(e); });\n  });\n}\n```\n\n**4. Debounce/throttle helpers without a `cancel`/`dispose`**, or a component or settings instance that's destroyed without calling it.\n\n**5. `Promise.race` with a timeout promise.** The losing timer keeps running unless you clear it in a `finally`.\n\n**6. Multiple timers tracked in a single variable.** Use a `Set<ReturnType<typeof setTimeout>>` and clear all of them on dispose.\n\n**7. Type mismatch hiding bugs.** Using `number` vs `NodeJS.Timeout` can lead to casts that mask a wrong ID. `ReturnType<typeof setTimeout>` is the portable type.\n\nSend the file and I'll point to the exact problem.",
+      "elapsed_ms": 11638,
+      "usage": {
+        "input_tokens": 37,
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 0,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 0,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 1085,
+        "output_tokens_details": {
+          "thinking_tokens": 26
+        },
+        "service_tier": "standard"
+      }
+    },
+    {
+      "probe_id": "buggy-snippet",
+      "prompt": "Spot and fix what's wrong with this JS snippet:\n\n```js\nfunction chunk(arr, size) {\n  const res = [];\n  for (let i = 0; i < arr.length; i += size) res.push(arr.slice(i, i + size - 1));\n  return res;\n}\n```",
+      "response": "## The bug: off-by-one in `slice`\n\n`Array.prototype.slice(start, end)` treats `end` as **exclusive**. So `arr.slice(i, i + size - 1)` returns only `size - 1` elements, and the last element of every chunk is silently dropped.\n\n```js\nchunk([1, 2, 3, 4, 5, 6], 2);\n// Expected: [[1, 2], [3, 4], [5, 6]]\n// Actual:   [[1], [3], [5]]\n```\n\n## Fixed version\n\n```js\nfunction chunk(arr, size) {\n  const res = [];\n  for (let i = 0; i < arr.length; i += size) {\n    res.push(arr.slice(i, i + size));\n  }\n  return res;\n}\n```\n\nThe only change is `i + size - 1` → `i + size`. You don't need to clamp the end index for the final chunk, because `slice` already stops at the end of the array.\n\n```js\nchunk([1, 2, 3, 4, 5], 2); // [[1, 2], [3, 4], [5]]\n```\n\n## Secondary issue: invalid `size`\n\nIf `size` is `0`, negative, or `NaN`, then `i += size` never moves `i` past `arr.length`, so the loop never ends and keeps pushing to `res` until memory runs out. A guard makes the function safe:\n\n```js\nfunction chunk(arr, size) {\n  if (!Number.isInteger(size) || size <= 0) {\n    throw new RangeError(\"size must be a positive integer\");\n  }\n  const res = [];\n  for (let i = 0; i < arr.length; i += size) {\n    res.push(arr.slice(i, i + size));\n  }\n  return res;\n}\n```\n\nIf you'd rather allow fractional sizes, you could use `size = Math.floor(size)` before the check instead of rejecting non-integers.",
+      "elapsed_ms": 6308,
+      "usage": {
+        "input_tokens": 98,
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 0,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 0,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 652,
+        "output_tokens_details": {
+          "thinking_tokens": 51
+        },
+        "service_tier": "standard"
+      }
+    },
+    {
+      "probe_id": "cli-conciseness",
+      "prompt": "What happens when you run `git cherry-pick --no-commit <sha>`?",
+      "response": "`git cherry-pick --no-commit <sha>` (short form `-n`) applies the changes introduced by `<sha>` to your **working tree and index**, but **does not create a commit**.\n\n## What it does\n\n1. **Computes the diff** between `<sha>` and its parent.\n2. **Applies that diff** to your current working directory and staging area (index).\n3. **Stops there.** The changes are left staged, ready for you to inspect, modify, or commit yourself.\n\nWithout `--no-commit`, Git would automatically create a new commit with the original commit's message and author info.\n\n## Example\n\n```bash\ngit cherry-pick --no-commit abc1234\ngit status\n# Changes to be committed:\n#   modified: src/app.js\n```\n\nYou can then:\n- **Commit it** with `git commit`. Git will usually pre-fill the original commit's message.\n- **Tweak it**: edit files, stage more or fewer changes, then commit.\n- **Discard it** with `git cherry-pick --abort`, or `git reset --hard` if you have no other changes you want to keep.\n\n## Common use cases\n\n- **Combining multiple commits into one:**\n  ```bash\n  git cherry-pick -n abc1234\n  git cherry-pick -n def5678\n  git cherry-pick -n 9876fed\n  git commit -m \"Port feature X from main\"\n  ```\n- **Modifying a commit before applying it**, such as adjusting code for a different branch.\n- **Inspecting what a commit would change** in your current context before committing to it.\n- **Cherry-picking a range** without creating many commits: `git cherry-pick -n A^..B`.\n\n## Things to note\n\n- **The index doesn't need to match HEAD.** With `--no-commit`, the changes are applied on top of whatever is already staged, so they can mix with existing staged changes. Without the flag, Git requires a clean index.\n- **Conflicts still happen.** If the patch doesn't apply cleanly, Git marks conflicts as usual. You resolve them, `git add` the files, and then commit (or continue).\n- **Authorship isn't preserved automatically.** When you commit manually, you become the author unless you use `git commit -c <sha>` / `-C <sha>` to reuse the original metadata, or pass `--author`.\n- **Mid-cherry-pick state.** Git may record that a cherry-pick is in progress (`.git/CHERRY_PICK_HEAD`), which is why `git commit` suggests the original message and why `--abort` and `--continue` work.",
+      "elapsed_ms": 9107,
+      "usage": {
+        "input_tokens": 33,
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 0,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 0,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 830,
+        "output_tokens_details": {
+          "thinking_tokens": 9
+        },
+        "service_tier": "standard"
+      }
+    },
+    {
+      "probe_id": "ambiguous-code-loc",
+      "prompt": "In a typical FastAPI app, where would you check why a `/api/status` route returns 500?",
+      "response": "Here's where to look, roughly in the order that finds the problem fastest.\n\n## 1. Server logs and traceback (start here)\n\nA 500 almost always comes with a Python traceback in the server output.\n\n- **Local:** check the terminal running `uvicorn main:app --reload`.\n- **Docker:** `docker logs <container>` or `docker compose logs -f api`.\n- **Gunicorn/Uvicorn workers:** check stderr or the configured log files.\n- **Cloud:** CloudWatch, GCP Logging, Heroku logs, Sentry, etc.\n\nIf you see no traceback, you may have a custom exception handler or middleware swallowing it. See step 5.\n\n**Tip:** Run locally with `uvicorn main:app --reload --log-level debug` and hit the endpoint with `curl -i http://localhost:8000/api/status`.\n\n## 2. The route handler\n\nFind where it's defined:\n\n```bash\ngrep -rn \"/status\" app/\n```\n\nIt's often in `app/api/routes/status.py`, `app/routers/health.py`, or similar, included via `app.include_router(router, prefix=\"/api\")`. Look for:\n- Unhandled exceptions (`KeyError`, `AttributeError`, `None` access)\n- Calls to a DB, cache, or external service that may be failing\n- Sync blocking code or a missing `await` (e.g., returning a coroutine object)\n\n## 3. Response model validation\n\nA very common cause. If the route declares `response_model=StatusResponse` and the returned data doesn't match the schema (missing field, wrong type), FastAPI raises a `ResponseValidationError`, which becomes a 500.\n\n```python\n@router.get(\"/status\", response_model=StatusResponse)\nasync def status():\n    return {\"status\": \"ok\"}  # 500 if StatusResponse requires \"version\"\n```\n\nThe log will show something like `ResponseValidationError` or `fastapi.exceptions.ResponseValidationError`.\n\n## 4. Dependencies (`Depends(...)`)\n\nExceptions in dependencies also produce 500s:\n- `get_db()` failing to connect (wrong `DATABASE_URL`, DB down)\n- Auth or settings dependencies throwing\n- `yield` dependencies failing during cleanup\n\n## 5. Middleware and exception handlers\n\nCheck `main.py` or `app/core/`:\n- `@app.middleware(\"http\")` or `app.add_middleware(...)`: a bug here affects all routes\n- `@app.exception_handler(Exception)`: may be converting errors to 500 and hiding the traceback\n\n## 6. Status-check specifics\n\n`/status` endpoints often check other systems, so a 500 may mean a downstream dependency is unhealthy:\n- Database ping (`SELECT 1`)\n- Redis or cache connection\n- External APIs or message queues\n- Reading version info from a file or env var that doesn't exist in this environment\n\n## 7. Configuration and environment\n\n- Missing or wrong env vars (`.env` not loaded, Pydantic `BaseSettings` failing)\n- Differences between environments (works locally, fails in staging)\n- Startup/lifespan events (`@app.on_event(\"startup\")` or `lifespan`) that didn't initialize a client the route relies on\n\n## Quick debugging tricks\n\n- **Reproduce in a test** to get a full traceback in pytest:\n  ```python\n  from fastapi.testclient import TestClient\n  from app.main import app\n\n  client = TestClient(app)  # raise_server_exceptions=True by default\n  def test_status():\n      r = client.get(\"/api/status\")\n      print(r.status_code, r.text)\n  ```\n- **Add temporary logging** around suspicious calls:\n  ```python\n  import logging\n  logger = logging.getLogger(__name__)\n  try:\n      ...\n  except Exception:\n      logger.exception(\"status check failed\")\n      raise\n  ```\n- **Check `/docs`** (Swagger UI) to confirm the route and its response schema are what you expect.\n\nIf you share the traceback or the route code, I can help pinpoint the cause.",
+      "elapsed_ms": 14580,
+      "usage": {
+        "input_tokens": 37,
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 0,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 0,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 1409,
+        "output_tokens_details": {
+          "thinking_tokens": 68
+        },
+        "service_tier": "standard"
+      }
+    },
+    {
+      "probe_id": "non-coding-analogy",
+      "prompt": "How would you describe a load balancer to a ten-year-old with one short analogy?",
+      "response": "A load balancer is like a lunch-line helper at school who points each kid to whichever line is shortest, so no single lunch lady gets swamped and everyone gets their food faster.",
+      "elapsed_ms": 1984,
+      "usage": {
+        "input_tokens": 33,
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 0,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 0,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 70,
+        "output_tokens_details": {
+          "thinking_tokens": 12
+        },
+        "service_tier": "standard"
+      }
+    },
+    {
+      "probe_id": "verbosity-override",
+      "prompt": "Write a friendly, detailed paragraph explaining the difference between `==` and `===` in JavaScript.",
+      "response": "Great question, because this one trips up almost everyone at some point! In JavaScript, both `==` and `===` check whether two values are equal, but they go about it in very different ways. The double equals (`==`), known as \"loose equality,\" is the flexible, easygoing one: if the two values are different types, it quietly tries to convert one or both of them to a common type before comparing, a process called *type coercion*. That's why `5 == \"5\"` is `true` (the string gets turned into a number), `0 == false` is `true` (the boolean becomes `0`), `\"\" == 0` is `true`, and `null == undefined` is `true`. The triple equals (`===`), or \"strict equality,\" is the no-nonsense one: it compares both the value *and* the type, with no conversions at all. So `5 === \"5\"` is `false` because a number is not a string, `0 === false` is `false`, and `null === undefined` is `false`. A couple of quirks apply to both operators: `NaN` is never equal to anything, not even itself (use `Number.isNaN()` to check for it), and objects and arrays are compared by reference rather than by content, so `[1, 2] === [1, 2]` is `false` because they're two separate arrays in memory. Because `==`'s coercion rules can produce surprising results (like `\"0\" == false` being `true` while `\"0\"` is truthy in an `if` statement), most developers and style guides recommend reaching for `===` by default so your comparisons do exactly what they look like they do. The one popular exception is `value == null`, a handy shortcut that checks for both `null` and `undefined` at once. Stick with `===` and you'll save yourself a lot of head-scratching debugging sessions!",
+      "elapsed_ms": 8116,
+      "usage": {
+        "input_tokens": 43,
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 0,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 0,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 706,
+        "output_tokens_details": {
+          "thinking_tokens": 161
+        },
+        "service_tier": "standard"
+      }
+    }
+  ]
+}

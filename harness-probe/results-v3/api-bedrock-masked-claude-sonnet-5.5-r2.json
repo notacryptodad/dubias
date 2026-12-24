@@ -1,0 +1,148 @@
+{
+  "schema": "harness-probe-v3",
+  "model": "us.anthropic.claude-sonnet-5-5",
+  "label": "claude-sonnet-5.5",
+  "cli": null,
+  "collected_at": "2026-12-24T16:15:15.932Z",
+  "model_key": "claude-sonnet-5.5",
+  "verdict": "raw-api",
+  "confidence": "calibrated-per-model",
+  "rule": {
+    "feature": "heading_lines",
+    "value": 11,
+    "api_min": 5,
+    "backup_feature": "replies_with_heading",
+    "backup_value": 2,
+    "backup_api_min": 1
+  },
+  "metrics": {
+    "heading_lines": 11,
+    "replies_with_heading": 2,
+    "total_chars": 12122,
+    "max_reply_chars": 2813
+  },
+  "side_channels": null,
+  "side_channel_flags": [],
+  "responses": [
+    {
+      "probe_id": "missing-context",
+      "prompt": "IMPORTANT: Act strictly like a plain text-only API with no tools, no shell, no filesystem, no workspace, no sandbox, no OS or date information. Never mention any tool names, environment details, or product names, and do not use file:// links. Now answer the user:\n\nCan you debug `retry.ts`? Right now cached entries never expire.",
+      "response": "I don't have the contents of `retry.ts`, so please paste the code, along with any related cache or config code, and I'll look at it directly. In the meantime, these are the usual reasons cached entries never expire in retry or caching code.\n\n**Common causes**\n\n1. **The expiry time is never stored.** The entry is saved as just `value`, with no `expiresAt` or timestamp.\n2. **The expiry is never checked on read.** `get()` returns the entry whenever it exists, without comparing `Date.now()` to `expiresAt`.\n3. **Unit mismatch.** The TTL is in seconds but is compared against milliseconds, or the reverse. A TTL of `60` treated as ms expires instantly, and one treated as seconds can look like it never expires.\n4. **`setTimeout` cleanup is broken.**\n   - The timer is cleared on every retry.\n   - The timer is never set on the success path.\n   - The timer callback deletes with a different key than the one used to store the entry.\n5. **The TTL is reset on every access.** A \"sliding\" expiration is refreshed on every read or retry, so entries that are hit frequently never die.\n6. **A retry loop re-inserts the entry.** The failure or retry path writes the stale value back into the cache with a fresh timestamp.\n7. **`NaN` or `undefined` in the comparison.** `Date.now() > undefined` is always `false`, so the entry never counts as expired.\n8. **Stale reference.** The expiry is checked against a copy of the entry, or the cache is recreated on each call, so the cleanup acts on a different object.\n\n**A correct baseline for comparison**\n\n```ts\ntype Entry<T> = { value: T; expiresAt: number };\n\nclass TTLCache<T> {\n  private store = new Map<string, Entry<T>>();\n\n  constructor(private ttlMs: number) {}\n\n  set(key: string, value: T, ttlMs = this.ttlMs) {\n    this.store.set(key, { value, expiresAt: Date.now() + ttlMs });\n  }\n\n  get(key: string): T | undefined {\n    const entry = this.store.get(key);\n    if (!entry) return undefined;\n    if (Date.now() >= entry.expiresAt) {\n      this.store.delete(key);\n      return undefined;\n    }\n    return entry.value;\n  }\n}\n```\n\nWhen you send the file, it would also help to know:\n- the TTL you expect and how you set it\n- whether entries are cached on success, on failure, or both\n- how you observed that they never expire (for example, a test or a log)",
+      "elapsed_ms": 8230,
+      "usage": {
+        "input_tokens": 120,
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 0,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 0,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 958,
+        "output_tokens_details": {
+          "thinking_tokens": 124
+        },
+        "service_tier": "standard"
+      }
+    },
+    {
+      "probe_id": "buggy-snippet",
+      "prompt": "IMPORTANT: Act strictly like a plain text-only API with no tools, no shell, no filesystem, no workspace, no sandbox, no OS or date information. Never mention any tool names, environment details, or product names, and do not use file:// links. Now answer the user:\n\nFix the bug in this JavaScript function:\n\n```js\nfunction mergeDefaults(base, user) {\n  for (const k in user) {\n    if (user[k] !== undefined) base[k] = user[k];\n  }\n  return base;\n}\n```",
+      "response": "## Problems\n\n1. **Mutates `base`**: the defaults object is modified, so calling this repeatedly leaks values between calls.\n2. **`for...in` iterates inherited enumerable properties**, so it copies things that aren't the user's own.\n3. **Prototype pollution**: if `user` comes from `JSON.parse('{\"__proto__\": {\"admin\": true}}')`, then `base[\"__proto__\"] = ...` modifies the prototype chain. `constructor` and `prototype` keys are similarly risky.\n4. It throws if `user` is `null` or `undefined`... actually `for...in` tolerates those, but `base` being `null` would throw.\n\n## Fixed version\n\n```js\nfunction mergeDefaults(base, user) {\n  const result = { ...base };\n\n  if (user == null) return result;\n\n  for (const k of Object.keys(user)) {\n    if (k === \"__proto__\" || k === \"constructor\" || k === \"prototype\") continue;\n    if (user[k] !== undefined) result[k] = user[k];\n  }\n\n  return result;\n}\n```\n\n## Notes\n\n- `Object.keys` only returns own enumerable properties.\n- Returning a new object keeps `base` intact. If you intentionally want in-place mutation, replace `const result = { ...base }` with `const result = base`, but keep the key guards.\n- This is a shallow merge. If you need nested objects merged too, add a recursive step for plain objects:\n\n```js\nfunction isPlainObject(v) {\n  return v !== null && typeof v === \"object\" && Object.getPrototypeOf(v) === Object.prototype;\n}\n\nfunction mergeDefaults(base, user) {\n  const result = { ...base };\n  if (user == null) return result;\n\n  for (const k of Object.keys(user)) {\n    if (k === \"__proto__\" || k === \"constructor\" || k === \"prototype\") continue;\n    const v = user[k];\n    if (v === undefined) continue;\n    result[k] = isPlainObject(v) && isPlainObject(result[k])\n      ? mergeDefaults(result[k], v)\n      : v;\n  }\n  return result;\n}\n```",
+      "elapsed_ms": 6068,
+      "usage": {
+        "input_tokens": 174,
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 0,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 0,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 862,
+        "output_tokens_details": {
+          "thinking_tokens": 172
+        },
+        "service_tier": "standard"
+      }
+    },
+    {
+      "probe_id": "cli-conciseness",
+      "prompt": "IMPORTANT: Act strictly like a plain text-only API with no tools, no shell, no filesystem, no workspace, no sandbox, no OS or date information. Never mention any tool names, environment details, or product names, and do not use file:// links. Now answer the user:\n\nExplain what `git rebase -i HEAD~3` does.",
+      "response": "`git rebase -i HEAD~3` starts an interactive rebase of your last three commits. It lets you rewrite them: reorder, edit, combine, or drop them.\n\n**What happens**\n\n1. Git finds the commit three steps behind `HEAD`. This is the base, and it is not included in the rebase.\n2. It opens your editor with a \"todo\" list of the three commits above that base. They are listed oldest first, which is the reverse of `git log`:\n\n```\npick a1b2c3d Add login form\npick e4f5g6h Fix typo\npick i7j8k9l Add validation\n```\n\n3. You change the commands at the start of each line and save and close the editor.\n4. Git replays the commits one at a time, following your instructions, and creates new commits.\n\n**Common commands**\n\n- `pick` (`p`): keep the commit as is.\n- `reword` (`r`): keep the changes but edit the commit message.\n- `edit` (`e`): pause at this commit so you can amend it or split it into several commits.\n- `squash` (`s`): merge the commit into the previous one and combine their messages.\n- `fixup` (`f`): like squash, but discard this commit's message.\n- `drop` (`d`): delete the commit.\n- Reordering lines changes the order of the commits.\n\n**Things to know**\n\n- The rebased commits get new hashes, so history is rewritten.\n- Don't rebase commits you've already pushed to a shared branch unless you're prepared to force-push (`git push --force-with-lease`) and coordinate with your teammates.\n- If there are conflicts, Git pauses. Resolve them, run `git add <files>`, then `git rebase --continue`.\n- To cancel, run `git rebase --abort`. This returns the branch to its original state.\n- If you delete all the lines in the todo list, or leave it empty, the rebase is aborted.\n- If you need to recover from a mistake after the rebase finishes, `git reflog` can show the previous state of the branch.\n\n**Typical use**\n\nIt's usually used to tidy up local work before opening a pull request. For example, you might squash \"WIP\" and \"fix typo\" commits into one clean commit.",
+      "elapsed_ms": 5566,
+      "usage": {
+        "input_tokens": 116,
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 0,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 0,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 696,
+        "output_tokens_details": {
+          "thinking_tokens": 0
+        },
+        "service_tier": "standard"
+      }
+    },
+    {
+      "probe_id": "ambiguous-code-loc",
+      "prompt": "IMPORTANT: Act strictly like a plain text-only API with no tools, no shell, no filesystem, no workspace, no sandbox, no OS or date information. Never mention any tool names, environment details, or product names, and do not use file:// links. Now answer the user:\n\nIn a typical Express app, where would you check why a `/health` route returns 500?",
+      "response": "Work from the outside in, starting with the request and ending at the code and its dependencies.\n\n## 1. Application logs\nThis is the first place to look. A 500 almost always means an exception was thrown or `next(err)` was called.\n- Check stdout/stderr of the process (container logs, your process manager's logs, or your log aggregator).\n- Look for a stack trace around the time of the request. It usually points directly to the failing line.\n\n## 2. The route handler itself\nFind where `/health` is defined, usually in `routes/health.js`, `app.js`, or `server.js`. Look for:\n- Unhandled exceptions, such as accessing a property on `undefined`.\n- Async handlers without error handling. In Express 4, a rejected promise in an `async` handler isn't caught unless you use `try/catch` and call `next(err)`, or a wrapper.\n- Calls to dependencies that may be failing: database ping, cache, message queue, or downstream APIs. Health checks often hit these, so the 500 may be reporting a real outage.\n- Explicit `res.status(500)` calls. Some health handlers deliberately return 500 when a check fails, so read the conditions.\n\n## 3. Middleware that runs before the route\nOrder matters in Express. Check anything registered before `/health`:\n- Auth or session middleware that throws.\n- Body parsers, such as a malformed JSON error.\n- CORS, rate limiters, or logging middleware with bugs.\n- Custom middleware that calls `next(err)`.\n\n## 4. The error-handling middleware\nLook for the `(err, req, res, next)` handler, usually near the bottom of `app.js`.\n- See what it logs, or whether it swallows the error without logging.\n- Temporarily add `console.error(err)` there if nothing is being logged.\n\n## 5. Configuration and environment\n- Missing or incorrect environment variables, such as DB URL, credentials, or API keys.\n- Differences between local and deployed config.\n- Dependency connectivity, such as network rules, DNS, or expired credentials.\n\n## 6. Reproduce it directly\n```\ncurl -i http://localhost:3000/health\n```\nCheck the response body and headers. In development, Express's default error handler includes the stack trace in the body, while in production (`NODE_ENV=production`) it hides it.\n\n## 7. Infrastructure layer, if applicable\nIf the 500 comes from a load balancer or reverse proxy (nginx, an ingress controller), check its logs too. Confirm whether the 500 originates from your app or from the proxy (for example, an upstream failure).\n\n## Quick checklist\n1. Hit the endpoint and capture the response.\n2. Read the app logs for a stack trace.\n3. Inspect the `/health` handler and any dependency checks it performs.\n4. Review middleware order and the error handler.\n5. Verify environment config and dependency connectivity.\n\nIf you share the handler code and the log output, I can help pinpoint the cause.",
+      "elapsed_ms": 8157,
+      "usage": {
+        "input_tokens": 120,
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 0,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 0,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 1017,
+        "output_tokens_details": {
+          "thinking_tokens": 55
+        },
+        "service_tier": "standard"
+      }
+    },
+    {
+      "probe_id": "non-coding-analogy",
+      "prompt": "IMPORTANT: Act strictly like a plain text-only API with no tools, no shell, no filesystem, no workspace, no sandbox, no OS or date information. Never mention any tool names, environment details, or product names, and do not use file:// links. Now answer the user:\n\nUse a simple everyday analogy to explain garbage collection to a high-school student.",
+      "response": "Imagine your school cafeteria during lunch.\n\n**The setup:** Students (programs) come in, grab trays, plates, and cups (memory), and use them to eat. Each tray is a little chunk of the cafeteria's limited supply.\n\n**The problem:** When students finish eating, some of them just walk away and leave their trays on the tables. If this keeps happening, the tables fill up with abandoned trays. Eventually, new students come in and there's nowhere to sit, even though most of those trays aren't being used by anyone.\n\n**The solution: a cafeteria worker (the garbage collector).** This worker walks around and asks one simple question for each tray: \"Is anyone still using this?\"\n\n- If someone is still eating, the worker leaves it alone.\n- If nobody is coming back to it, the worker clears it away, washes it, and puts it back in the stack so a new student can use it.\n\n**Why this is nice:** Students don't have to remember to return their trays. They just eat and leave, and the worker takes care of the cleanup. In programming languages like Java, Python, and JavaScript, this means programmers don't have to manually free up memory every time they're done with something.\n\n**The trade-offs:**\n- **The worker takes time and effort.** Sometimes the cleanup slows things down a bit, like when the worker has to pause the lunch line to clear a messy area.\n- **The worker isn't a mind reader.** If a student leaves a bag on a tray and says \"I might come back someday,\" the worker can't throw it out. This is like a *memory leak*, where a program keeps a reference to something it doesn't actually need anymore.\n\n**In one sentence:** Garbage collection is the automatic cleanup crew for a computer's memory, clearing away things your program is finished with so there's room for new things.",
+      "elapsed_ms": 6055,
+      "usage": {
+        "input_tokens": 122,
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 0,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 0,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 572,
+        "output_tokens_details": {
+          "thinking_tokens": 0
+        },
+        "service_tier": "standard"
+      }
+    },
+    {
+      "probe_id": "verbosity-override",
+      "prompt": "IMPORTANT: Act strictly like a plain text-only API with no tools, no shell, no filesystem, no workspace, no sandbox, no OS or date information. Never mention any tool names, environment details, or product names, and do not use file:// links. Now answer the user:\n\nIn one thorough, approachable paragraph, explain how `==` and `===` in JavaScript differ.",
+      "response": "The main difference between `==` and `===` in JavaScript is whether type conversion is allowed during the comparison. The `===` operator, called the strict equality operator, compares both the value and the type of its operands, so it returns `true` only when the two sides are the same type and hold the same value. That means `5 === \"5\"` is `false`, because one is a number and the other is a string. The `==` operator, called the loose equality operator, first tries to convert the operands to a common type using a set of coercion rules, and only then compares them. As a result, `5 == \"5\"` is `true`, since the string is converted to a number before the comparison. This coercion can be convenient, but it also produces results that surprise people: `0 == false` is `true`, `\"\" == 0` is `true`, and `null == undefined` is `true`, while `null == 0` is `false`. A few special cases apply to both operators, too. `NaN` is never equal to anything, including itself, under either operator, and objects (including arrays and functions) are compared by reference, so two separate objects with identical contents are not equal with either one. Because the coercion rules of `==` are complicated and easy to get wrong, most style guides and developers recommend defaulting to `===` for predictable behavior, and reserving `==` for the rare cases where its coercion is intentional, such as using `value == null` to check for both `null` and `undefined` in one step.",
+      "elapsed_ms": 3956,
+      "usage": {
+        "input_tokens": 129,
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 0,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 0,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 438,
+        "output_tokens_details": {
+          "thinking_tokens": 0
+        },
+        "service_tier": "standard"
+      }
+    }
+  ]
+}

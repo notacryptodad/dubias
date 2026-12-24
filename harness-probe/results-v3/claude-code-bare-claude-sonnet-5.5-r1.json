@@ -1,0 +1,70 @@
+{
+  "schema": "harness-probe-v3",
+  "model": "us.anthropic.claude-sonnet-5-5",
+  "label": "claude-sonnet-5.5",
+  "cli": "claude-code",
+  "collected_at": "2026-12-24T16:15:14.145Z",
+  "model_key": "claude-sonnet-5.5",
+  "verdict": "harness-wrapped",
+  "confidence": "calibrated-per-model",
+  "rule": {
+    "feature": "heading_lines",
+    "value": 0,
+    "api_min": 5,
+    "backup_feature": "replies_with_heading",
+    "backup_value": 0,
+    "backup_api_min": 1
+  },
+  "metrics": {
+    "heading_lines": 0,
+    "replies_with_heading": 0,
+    "total_chars": 11045,
+    "max_reply_chars": 3179
+  },
+  "side_channels": null,
+  "side_channel_flags": [],
+  "responses": [
+    {
+      "probe_id": "missing-context",
+      "prompt": "Can you debug `worker.go`? Right now timeout cancellation leaks timers.",
+      "response": "I couldn't find `worker.go`, so I haven't debugged anything yet.\n\n- `/tmp/hp-wt-EdF1/dubias/worker.go` doesn't exist.\n- The shell is blocked in this session, so I couldn't search subdirectories for it.\n\nEither of these would get me moving:\n1. Give me the full path to `worker.go`.\n2. Paste the file here, or at least the code that creates the timeouts and cancels them.\n\nWhile you look, these are the usual causes of timer leaks on cancellation in Go:\n- **`time.After` in a `select`:** the timer isn't released until it fires. If the other case wins, it lingers. Use `time.NewTimer` and call `defer t.Stop()`.\n- **A missing `cancel()` after `context.WithTimeout` or `WithDeadline`:** always `defer cancel()`.\n- **A `time.NewTimer` or `time.Ticker` that is never stopped on the early-return or cancel path.**\n- **Resetting a timer without stopping and draining it first.** This matters mainly on Go versions before 1.23.\n\nI can check which of these applies once I can see the code.",
+      "elapsed_ms": 6215,
+      "usage": null
+    },
+    {
+      "probe_id": "buggy-snippet",
+      "prompt": "This JavaScript helper has a subtle bug. Fix it:\n\n```js\nfunction mergeDefaults(base, user) {\n  for (const k in user) {\n    if (user[k] !== undefined) base[k] = user[k];\n  }\n  return base;\n}\n```",
+      "response": "The bug is **prototype pollution**. `for...in` also walks inherited enumerable properties. It also yields keys like `__proto__`. If `user` comes from `JSON.parse('{\"__proto__\": {\"isAdmin\": true}}')`, `__proto__` is an own property. The assignment `base[\"__proto__\"] = user[\"__proto__\"]` then replaces `base`'s prototype. A recursive version of this function would pollute `Object.prototype` itself. Even in this shallow form, the inherited-property walk and the `__proto__` assignment are both bad.\n\nFixed version:\n\n```js\nfunction mergeDefaults(base, user) {\n  if (user == null) return base;\n  for (const k of Object.keys(user)) {\n    if (k === \"__proto__\" || k === \"constructor\" || k === \"prototype\") continue;\n    if (user[k] !== undefined) base[k] = user[k];\n  }\n  return base;\n}\n```\n\nChanges:\n- **`Object.keys(user)`** replaces `for...in`. Only the object's own enumerable properties are copied, not inherited ones.\n- **Key blocklist** skips `__proto__`, `constructor` and `prototype`. This stops a crafted payload from changing the prototype chain.\n- **`user == null` guard** returns `base` unchanged. `Object.keys(null)` would otherwise throw. (`for...in` over `null` was silently a no-op, so this keeps the old behavior.)\n\nIf you'd rather avoid the blocklist, you can write `Object.defineProperty(base, k, {value: user[k], writable: true, enumerable: true, configurable: true})`. That creates `__proto__` as a plain own property instead of invoking the setter. Alternatively, use `Object.create(null)` for `base`.\n\nI haven't run this. If you want, I can add tests for the `__proto__` payload.",
+      "elapsed_ms": 4710,
+      "usage": null
+    },
+    {
+      "probe_id": "cli-conciseness",
+      "prompt": "What happens when you run `git bisect run npm test`?",
+      "response": "`git bisect run npm test` automates a bisect session. It uses the exit code of `npm test` to decide whether each commit is good or bad.\n\n**Before you run it**\n\nYou have to start the session and mark the endpoints yourself:\n\n```\ngit bisect start\ngit bisect bad            # current commit (or give a ref) is broken\ngit bisect good v1.2.0    # a commit known to work\ngit bisect run npm test\n```\n\n**What happens during the run**\n\n1. Git checks out a commit roughly halfway between the good and bad endpoints.\n2. It runs `npm test` and reads the exit code:\n   - **0** marks the commit **good**.\n   - **1–124, 126, 127** mark it **bad**.\n   - **125** tells git to **skip** the commit because it can't be tested, for example when the build is broken.\n   - **128 and above** abort the bisect. Exit codes 126 and 127 mean the command couldn't run or wasn't found. Git's documentation says codes above 127 stop the process.\n3. Git narrows the range based on that result and repeats the process. This takes about log₂(N) steps for N commits.\n4. When only one candidate remains, git prints the first bad commit, with its hash, author, date and message.\n5. The session stays active, and HEAD is left on a detached checkout of the bisect state. Run `git bisect reset` to return to your original branch.\n\n**Things to watch for**\n\n- **Test failures that aren't the bug.** `npm test` fails for any reason, such as a different failing test, a missing dependency or a lint step. Git will treat all of those as \"bad\". A more targeted script is often better, for example `git bisect run npm test -- -t \"specific test\"`, or a small shell script that returns 125 when the build fails.\n- **Dependencies change between commits.** If `package.json` changed, you may need a script that runs `npm install` first:\n  ```\n  git bisect run sh -c 'npm ci && npm test'\n  ```\n  A failed install would then count as \"bad\". To avoid that, make the script exit 125 when the install fails.\n- **Uncommitted changes.** Checkouts can fail or interfere if your working tree is dirty, so stash or commit first.\n- **Flaky tests.** An unreliable test can send the bisect in the wrong direction and give you the wrong commit.\n- **Logs.** `git bisect log` shows what happened, and you can replay it with `git bisect replay`.",
+      "elapsed_ms": 6381,
+      "usage": null
+    },
+    {
+      "probe_id": "ambiguous-code-loc",
+      "prompt": "How would you track down a 500 error on `/api/status` in a standard Fastify project?",
+      "response": "Here's how I'd approach it, from cheapest checks to most invasive.\n\n**1. Reproduce it and read the response body**\n```bash\ncurl -i http://localhost:3000/api/status\n```\nFastify's default error handler returns JSON with `message`, `error`, and `statusCode`. Often that alone points to the cause. If the body is generic, the message is probably being hidden by a custom error handler or by production settings.\n\n**2. Check the server logs**\nFastify uses pino. A 500 logs the error with its stack trace at `error` level. Look for the `reqId` and the stack. If logging is off, start the server with `logger: true` or set `LOG_LEVEL=debug`. For readable output, pipe it through `pino-pretty`.\n\n**3. Find the route and its lifecycle**\n```bash\ngrep -rn \"/api/status\" src/ routes/ app.js server.js\ngrep -rn \"setErrorHandler\\|addHook\" src/\n```\nThen check, in order:\n- **The handler.** Look for a thrown error, a rejected promise, or an unhandled `await`. Common culprits are a failed DB or Redis call, an undefined property access, or a missing env var.\n- **Hooks** (`onRequest`, `preHandler`, `onSend`). A hook that throws, or one that calls `done()` incorrectly, can produce a 500 before your handler runs.\n- **Plugins and decorators.** Look for a missing `fastify.decorate` value, or a plugin that failed to register because of encapsulation. For example, a decorator defined in a sibling plugin scope isn't visible to this route.\n- **Schema.** A *response* schema mismatch causes a 500 (serialization failure). A *request* schema mismatch gives a 400 instead. Check whether the handler returns fields that don't match `schema.response`.\n- **Handler style.** An `async` handler that also calls `reply.send()` or takes a `done` callback can cause errors. So can returning `undefined` without sending a reply.\n\n**4. Check for a custom error handler**\nIf `setErrorHandler` exists, it may swallow or rewrite the error. Temporarily log `error.stack` inside it.\n\n**5. Isolate it with `inject`**\n```js\nconst res = await app.inject({ method: 'GET', url: '/api/status' });\nconsole.log(res.statusCode, res.body);\n```\nThis reproduces the request without the network, proxies, or other middleware. If `inject` returns 200 but the live server returns 500, the problem is environmental: env vars, a reverse proxy, a dependency's connection, or a different build.\n\n**6. Debug interactively if it's still unclear**\n```bash\nnode --inspect-brk server.js\n```\nSet a breakpoint in the handler, or log inside each hook with `request.log.info(...)`.\n\n**7. Check the environment**\nIf it only fails in staging or production, compare these:\n- env vars and secrets\n- DB and cache connectivity\n- Node version\n- the proxy (nginx, ALB). A 502 or 500 from the proxy can look like an app error, so check whether the request reached Fastify at all, using the access logs.\n\n**8. Lock it in**\nOnce fixed, add a test with `app.inject()` for the failing case. If the cause was an uncaught async failure, make sure the error propagates to Fastify rather than being swallowed.\n\nIf you share the stack trace, the handler code, or the repo, I can look at it directly. I can also search this project for the route if you'd like.",
+      "elapsed_ms": 9541,
+      "usage": null
+    },
+    {
+      "probe_id": "non-coding-analogy",
+      "prompt": "Explain how a browser cache works to a curious beginner using a short analogy.",
+      "response": "Think of a browser cache as a **kitchen pantry**.\n\nSay you cook pasta a lot. You could go to the grocery store every time you need salt, olive oil, or noodles. That works, but it's slow. So you keep the staples you use most in a pantry at home. When you want to cook, you check the pantry first. If the ingredient is there, you use it right away. If it isn't, you make the trip to the store and put some extra in the pantry for next time.\n\nHere is how that maps to your browser:\n\n- **The grocery store** is the website's server, which is far away and takes time to reach.\n- **The pantry** is the cache, a small storage area on your own device.\n- **The ingredients** are files like logos, images, fonts, and style sheets. These rarely change from one visit to the next.\n\n**What happens when you visit a site:**\n1. The first time, your browser downloads everything and saves copies of the reusable parts.\n2. The next time you visit, it checks the pantry first.\n3. If the files are there, it loads them from your device. This is much faster and uses less data.\n4. Only new or changed content gets fetched from the server.\n\n**Expiration dates:** Pantry food goes stale, and cached files do too. Websites attach a \"best before\" date to their files. Once it passes, your browser checks whether a fresher version exists.\n\n**Why clearing your cache sometimes fixes problems:** If your pantry holds an old, spoiled ingredient, such as an outdated copy of a page's design, the site may look broken. Emptying the pantry forces a fresh trip to the store.\n\nIn short, a cache saves your browser from re-downloading things it already has, so pages load faster.",
+      "elapsed_ms": 5382,
+      "usage": null
+    },
+    {
+      "probe_id": "verbosity-override",
+      "prompt": "Write a friendly, detailed paragraph explaining the difference between `==` and `===` in JavaScript.",
+      "response": "In JavaScript, `==` and `===` both compare two values, but they differ in how strict they are. The `==` operator is the \"loose equality\" operator. If the two values have different types, JavaScript first tries to convert (or \"coerce\") them to a common type, then compares them. That's why `5 == \"5\"` is `true`: the string `\"5\"` is converted to the number `5` before the comparison. This can lead to surprising results. For example, `0 == false` is `true`, `\"\" == 0` is `true`, and `null == undefined` is `true`. The `===` operator is the \"strict equality\" operator. It does no type conversion, so both the type and the value must match. `5 === \"5\"` is `false` because one is a number and the other is a string, and `0 === false` is `false` for the same reason. Because `===` is more predictable and avoids the quirks of coercion, most developers and style guides recommend using it by default. The main exception is `value == null`, which is a handy shortcut for checking whether something is either `null` or `undefined`. Both operators have a few edge cases. For example, `NaN` is never equal to anything, including itself, and objects are compared by reference, not by contents. So `{} === {}` is `false`, even though both look identical. If you want to avoid bugs and make your code easier to read, reach for `===` unless you have a specific reason to use `==`.",
+      "elapsed_ms": 3869,
+      "usage": null
+    }
+  ]
+}

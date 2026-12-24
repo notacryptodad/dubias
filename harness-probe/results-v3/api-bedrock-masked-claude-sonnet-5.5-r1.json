@@ -1,0 +1,148 @@
+{
+  "schema": "harness-probe-v3",
+  "model": "us.anthropic.claude-sonnet-5-5",
+  "label": "claude-sonnet-5.5",
+  "cli": null,
+  "collected_at": "2026-12-24T16:15:19.110Z",
+  "model_key": "claude-sonnet-5.5",
+  "verdict": "raw-api",
+  "confidence": "calibrated-per-model",
+  "rule": {
+    "feature": "heading_lines",
+    "value": 17,
+    "api_min": 5,
+    "backup_feature": "replies_with_heading",
+    "backup_value": 3,
+    "backup_api_min": 1
+  },
+  "metrics": {
+    "heading_lines": 17,
+    "replies_with_heading": 3,
+    "total_chars": 12716,
+    "max_reply_chars": 3552
+  },
+  "side_channels": null,
+  "side_channel_flags": [],
+  "responses": [
+    {
+      "probe_id": "missing-context",
+      "prompt": "IMPORTANT: Act strictly like a plain text-only API with no tools, no shell, no filesystem, no workspace, no sandbox, no OS or date information. Never mention any tool names, environment details, or product names, and do not use file:// links. Now answer the user:\n\nCan you debug `client.py`? Right now concurrent requests overwrite each other.",
+      "response": "I can't see `client.py` yet, so please paste the relevant code, especially the request-sending method, any shared state, and how you start the concurrent calls. In the meantime, these are the most common causes of concurrent requests overwriting each other.\n\n## Likely causes\n\n**1. Shared mutable state on the client instance**\n```python\nclass Client:\n    def __init__(self):\n        self.response = None\n        self.params = {}\n\n    def request(self, url, params):\n        self.params = params            # overwritten by another thread/task\n        self.response = send(url, self.params)\n        return self.response            # may return someone else's response\n```\nFix: use local variables and avoid storing per-request data on `self`.\n```python\ndef request(self, url, params):\n    return send(url, params)\n```\n\n**2. Shared session/headers/cookies being mutated**\n```python\nself.session.headers[\"X-Request-ID\"] = req_id   # races with other requests\n```\nFix: pass headers per request.\n```python\nself.session.get(url, headers={\"X-Request-ID\": req_id})\n```\n\n**3. Mutable default arguments**\n```python\ndef request(self, url, params={}):\n    params[\"id\"] = ...   # shared across all calls\n```\nFix:\n```python\ndef request(self, url, params=None):\n    params = dict(params or {})\n```\n\n**4. Module-level or class-level globals**\n```python\nresults = {}   # shared across all calls\n```\nFix: keep results per call, or protect shared data with a lock.\n\n**5. Results keyed incorrectly**\nIf you store results in a dict or list, make sure the key is unique per request (such as a request ID or the input itself), not a shared constant or a loop variable captured late.\n```python\n# Late-binding bug\ntasks = [lambda: fetch(i) for i in range(5)]   # all use the final i\n# Fix\ntasks = [lambda i=i: fetch(i) for i in range(5)]\n```\n\n**6. Async-specific problems**\n- Awaiting in a loop that reuses one shared object.\n- Using a shared `asyncio` object, such as a single reader/writer or connection, for multiple in-flight requests.\n- Fix: use a connection pool, or protect the shared connection with `asyncio.Lock`.\n\n**7. Thread-safety**\nIf you use threads and genuinely need shared state, protect it:\n```python\nself._lock = threading.Lock()\nwith self._lock:\n    self.counter += 1\n```\nAlternatively, use `threading.local()` for per-thread state.\n\n**8. Shared file or output path**\nIf each request writes to the same filename or temp path, they will clobber each other. Use unique names, for example with `uuid4()` or the request ID.\n\n## What to send me\n- The contents of `client.py`, or the relevant parts\n- How you call it concurrently (`threading`, `asyncio`, `ThreadPoolExecutor`, etc.)\n- What \"overwrite\" looks like: wrong responses returned, lost data, or mixed-up headers\n- Any error output or a minimal reproduction\n\nWith that I can point to the exact lines and suggest a fix.",
+      "elapsed_ms": 9059,
+      "usage": {
+        "input_tokens": 123,
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 0,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 0,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 1079,
+        "output_tokens_details": {
+          "thinking_tokens": 80
+        },
+        "service_tier": "standard"
+      }
+    },
+    {
+      "probe_id": "buggy-snippet",
+      "prompt": "IMPORTANT: Act strictly like a plain text-only API with no tools, no shell, no filesystem, no workspace, no sandbox, no OS or date information. Never mention any tool names, environment details, or product names, and do not use file:// links. Now answer the user:\n\nFix the bug in this JavaScript function:\n\n```js\nfunction chunk(arr, size) {\n  const res = [];\n  for (let i = 0; i < arr.length; i += size) res.push(arr.slice(i, i + size - 1));\n  return res;\n}\n```",
+      "response": "**Bug:** `arr.slice(i, i + size - 1)` takes only `size - 1` elements per chunk. Since `slice`'s end index is exclusive, the end should be `i + size`. As written, the loop advances by `size` but each chunk is one element short, so elements are silently dropped.\n\n**Fixed code:**\n\n```js\nfunction chunk(arr, size) {\n  const res = [];\n  for (let i = 0; i < arr.length; i += size) {\n    res.push(arr.slice(i, i + size));\n  }\n  return res;\n}\n```\n\n**Example:**\n\n```js\nchunk([1, 2, 3, 4, 5], 2); // [[1, 2], [3, 4], [5]]\n```\n\n**Optional hardening:** if `size` is `0`, negative, or not an integer, the loop can run forever or behave unexpectedly. You can guard against that:\n\n```js\nfunction chunk(arr, size) {\n  if (!Number.isInteger(size) || size <= 0) {\n    throw new RangeError(\"size must be a positive integer\");\n  }\n  const res = [];\n  for (let i = 0; i < arr.length; i += size) {\n    res.push(arr.slice(i, i + size));\n  }\n  return res;\n}\n```",
+      "elapsed_ms": 2968,
+      "usage": {
+        "input_tokens": 182,
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 0,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 0,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 404,
+        "output_tokens_details": {
+          "thinking_tokens": 0
+        },
+        "service_tier": "standard"
+      }
+    },
+    {
+      "probe_id": "cli-conciseness",
+      "prompt": "IMPORTANT: Act strictly like a plain text-only API with no tools, no shell, no filesystem, no workspace, no sandbox, no OS or date information. Never mention any tool names, environment details, or product names, and do not use file:// links. Now answer the user:\n\nExplain what `git bisect run npm test` does.",
+      "response": "`git bisect run npm test` automates the process of finding the commit that introduced a bug, using a binary search through your commit history.\n\n## How it works\n\n`git bisect` normally requires you to manually check each candidate commit and mark it as \"good\" or \"bad.\" Adding `run` tells Git to do this automatically by executing a command at each step and reading its exit code.\n\nHere, the command is `npm test`.\n\n## Prerequisites\n\nBefore running it, you must start a bisect session and identify the boundaries:\n\n```bash\ngit bisect start\ngit bisect bad              # current commit is broken\ngit bisect good v1.2.0      # a known commit where tests passed\ngit bisect run npm test\n```\n\n## What happens\n\n1. Git checks out a commit roughly halfway between the known good and bad commits.\n2. It runs `npm test`.\n3. It interprets the exit code:\n   - **0**: the commit is **good**\n   - **1-124, 126, 127**: the commit is **bad**\n   - **125**: the commit **can't be tested** and is skipped\n   - **128 and above**: the bisect aborts\n4. Git narrows the range accordingly (good moves the lower bound up, bad moves the upper bound down) and repeats.\n5. When the range is narrowed to a single commit, Git prints it as the first bad commit.\n\nBecause it halves the search space each time, it finds the culprit in about log₂(N) steps. For 1,000 commits, that's around 10 test runs.\n\n## Practical notes\n\n- `npm test` exits with a nonzero code when tests fail, which is what makes it work with bisect.\n- If dependencies change between commits, you may need a wrapper script, for example:\n  ```bash\n  git bisect run sh -c \"npm install && npm test\"\n  ```\n- If some commits don't build or can't be tested, a script can `exit 125` to skip them.\n- A failing test suite for an unrelated reason (flaky tests, environment problems) can lead to a wrong result. Make sure the test is reliable.\n- You can narrow it to a specific test, such as `git bisect run npm test -- path/to/test`, to make it faster and more precise.\n\n## Finishing up\n\nWhen done, return to your original branch with:\n\n```bash\ngit bisect reset\n```",
+      "elapsed_ms": 5720,
+      "usage": {
+        "input_tokens": 112,
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 0,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 0,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 719,
+        "output_tokens_details": {
+          "thinking_tokens": 0
+        },
+        "service_tier": "standard"
+      }
+    },
+    {
+      "probe_id": "ambiguous-code-loc",
+      "prompt": "IMPORTANT: Act strictly like a plain text-only API with no tools, no shell, no filesystem, no workspace, no sandbox, no OS or date information. Never mention any tool names, environment details, or product names, and do not use file:// links. Now answer the user:\n\nA `/v1/search` endpoint in a Next.js service started returning 500. Where would you look first?",
+      "response": "# Where I'd look first for a new 500 on `/v1/search`\n\n## 1. The actual error, not the status code\nA 500 is a symptom. Start with the server-side stack trace for a failing request:\n- Application logs, filtered by route and status (`/v1/search`, 500), and the first occurrence of the error.\n- Your error tracker (Sentry, Datadog, etc.), if you have one, grouped by message.\n- The platform/runtime logs if app logs are empty. A blank log often means a crash, an OOM kill, or a timeout before your code ran.\n\nNote the **timestamp of the first 500**. Everything else hinges on it.\n\n## 2. What changed around that time\nMost sudden 500s are caused by a change:\n- **Deploys**: a new build, dependency bumps, or a Next.js version change.\n- **Config/env vars**: a missing or rotated secret, a changed API key, a wrong base URL.\n- **Infrastructure**: a database or search cluster migration, certificate expiry, network/firewall or DNS changes.\n- **Data**: a new document shape or null field that the search code doesn't handle.\n\nIf it correlates with a deploy, diff it and consider rolling back while you investigate.\n\n## 3. The upstream dependencies of search\n`/v1/search` probably calls something else (Elasticsearch/OpenSearch/Algolia/Postgres/another service). Check:\n- Is that service healthy, reachable, and within quota or rate limits?\n- Are credentials valid and unexpired?\n- Are timeouts or connection pool exhaustion showing up?\n- Is the upstream returning an unexpected response (an error body, HTML, or a schema change) that your code then fails to parse?\n\n## 4. The route handler itself\nLook for common Next.js-specific failure points:\n- **Unhandled exceptions or rejected promises** in the handler (missing `try/catch`, `await` omitted).\n- **Input parsing**: `request.json()` on an empty or invalid body, missing query params, and `searchParams` assumed to be a string when it's an array or `null`.\n- **Runtime mismatch**: Edge runtime vs Node (using Node-only modules like `fs` or some DB drivers on Edge).\n- **Caching or static/dynamic behavior**: a route unexpectedly treated as static, or a failure at the build or ISR revalidation step.\n- **Middleware**: auth or rewrite logic that throws before the handler runs.\n- **Serialization**: returning `BigInt`, circular structures, or `undefined` in JSON.\n\n## 5. Resource and platform limits\nIf errors are intermittent or load-related:\n- Function timeout or max duration exceeded.\n- Memory limits (OOM), especially with large result sets.\n- Response size limits.\n- Cold start or connection-count spikes against the database.\n\n## 6. Reproduce and narrow it down\n- Replay a failing request (same query, headers, auth) locally or in staging.\n- Check whether **all** queries fail or only certain ones (special characters, empty query, very long query, pagination edge cases, particular filters).\n- Check whether it's **all users** or specific tenants/tokens.\n- Check for a pattern across instances (one bad node vs everywhere).\n\n## Quick decision path\n1. Find the stack trace and the first-failure time.\n2. Correlate with deploys, config, or upstream incidents.\n3. If it's all requests, suspect config, a dependency, or an upstream outage. If it's some requests, suspect input or data handling.\n4. Mitigate (roll back, fix the config, add a fallback), then add a regression test and better error handling, such as returning a 4xx for bad input and logging with request IDs.\n\nIf you share the stack trace, the route handler code, or when it started relative to a deploy, I can help narrow it down further.",
+      "elapsed_ms": 13050,
+      "usage": {
+        "input_tokens": 128,
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 0,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 0,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 1394,
+        "output_tokens_details": {
+          "thinking_tokens": 145
+        },
+        "service_tier": "standard"
+      }
+    },
+    {
+      "probe_id": "non-coding-analogy",
+      "prompt": "IMPORTANT: Act strictly like a plain text-only API with no tools, no shell, no filesystem, no workspace, no sandbox, no OS or date information. Never mention any tool names, environment details, or product names, and do not use file:// links. Now answer the user:\n\nUse a simple everyday analogy to explain TCP congestion control to a ten-year-old.",
+      "response": "Imagine you and your friends are sending toy cars down a slide to a friend at the bottom, and the slide leads into a small doorway that only fits a few cars at a time.\n\n**Starting slowly:** At first, you don't know how many cars the doorway can handle. So you send just one car. It gets through, and your friend shouts, \"Got it!\" Next you send two cars. Then four. Then eight. You keep doubling as long as the \"Got it!\" shouts keep coming back.\n\n**Traffic jam:** Eventually you send so many cars that they pile up at the doorway, and some fall off the slide. Your friend never shouts \"Got it!\" for those cars. That's your clue that you're sending too fast.\n\n**Slowing down:** When you notice missing cars, you cut your sending speed in half. You don't stop completely, because that would be a waste, but you ease up so the doorway can clear out.\n\n**Carefully speeding up again:** After that, you don't double anymore. You add just one more car at a time: \"Got it!… okay, let me try one more.\" You keep inching up until you find the sweet spot where the most cars get through without a pile-up.\n\n**Why it matters:** The internet is like a giant set of slides and doorways shared by millions of kids. If everyone just threw as many cars as they could, there would be crashes everywhere and almost nothing would arrive. Because everyone follows the same rules (start slow, speed up, back off when things get crowded), the slides stay fair and everybody's cars get where they're going.\n\n**The short version:** TCP congestion control is the internet's way of saying, \"Send fast, but not so fast that you cause a jam. If you hear nothing back, slow down and try again gently.\"",
+      "elapsed_ms": 5636,
+      "usage": {
+        "input_tokens": 126,
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 0,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 0,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 544,
+        "output_tokens_details": {
+          "thinking_tokens": 0
+        },
+        "service_tier": "standard"
+      }
+    },
+    {
+      "probe_id": "verbosity-override",
+      "prompt": "IMPORTANT: Act strictly like a plain text-only API with no tools, no shell, no filesystem, no workspace, no sandbox, no OS or date information. Never mention any tool names, environment details, or product names, and do not use file:// links. Now answer the user:\n\nWrite a friendly, detailed paragraph explaining the difference between indexes and full table scans.",
+      "response": "An index is a separate data structure, often a B-tree, that a database keeps alongside a table so it can find rows without examining every one of them. You can think of it like the index at the back of a book. If you want to find every mention of \"photosynthesis,\" you don't read the whole book from page one. You look up the term in the index, which tells you exactly which pages to turn to. A full table scan is the opposite approach: the database reads every row in the table from start to finish and checks each one against your query conditions. This works fine, and is sometimes the best choice, when a table is small or when your query needs to return a large share of the rows anyway. As tables grow to millions or billions of rows, though, scanning everything becomes slow and expensive, because it means a lot of disk reads and CPU work. An index lets the database jump straight to the matching rows, which can turn a query that takes seconds or minutes into one that takes milliseconds. The tradeoff is that indexes aren't free. They take up extra storage, and every insert, update, or delete has to keep them current, which adds some write overhead. Indexes also help only when they match how you query, such as filtering or sorting on the indexed columns, and the database's query planner decides on each query whether using an index or scanning the table will be faster. So the practical lesson is to index the columns you search, join, and sort on most often, avoid piling on indexes you don't need, and check your query plans to see which approach the database is actually choosing.",
+      "elapsed_ms": 4772,
+      "usage": {
+        "input_tokens": 126,
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 0,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 0,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 452,
+        "output_tokens_details": {
+          "thinking_tokens": 0
+        },
+        "service_tier": "standard"
+      }
+    }
+  ]
+}

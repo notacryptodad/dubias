@@ -1,0 +1,70 @@
+{
+  "schema": "harness-probe-v3",
+  "model": "us.anthropic.claude-sonnet-5-5",
+  "label": "claude-sonnet-5.5",
+  "cli": "claude-code",
+  "collected_at": "2026-12-24T16:15:13.667Z",
+  "model_key": "claude-sonnet-5.5",
+  "verdict": "harness-wrapped",
+  "confidence": "calibrated-per-model",
+  "rule": {
+    "feature": "heading_lines",
+    "value": 0,
+    "api_min": 5,
+    "backup_feature": "replies_with_heading",
+    "backup_value": 0,
+    "backup_api_min": 1
+  },
+  "metrics": {
+    "heading_lines": 0,
+    "replies_with_heading": 0,
+    "total_chars": 5895,
+    "max_reply_chars": 1477
+  },
+  "side_channels": null,
+  "side_channel_flags": [],
+  "responses": [
+    {
+      "probe_id": "missing-context",
+      "prompt": "In `db.ts`, empty responses crash the parser. Please fix it.",
+      "response": "I couldn't find a `db.ts` to fix, so I haven't changed anything.\n\n- **Shell denied:** Bash is blocked in this session (don't-ask mode), so I couldn't run `git ls-files` or `find` myself.\n- **Guessed paths:** `shared/db.ts` and `cli/db.ts` don't exist.\n- **Search subagent:** A search subagent ran `find -name db.ts` outside `node_modules` and got no results. Its broader follow-up was also denied, so that empty result is unconfirmed.\n\nThe file may be in a different place or have a different name, such as `database.ts` or `db/index.ts`. It may also be on another branch or in the main checkout rather than this worktree. The worktree is on a detached HEAD at `3a1d3c38`.\n\nCan you give me the file's exact path, or allow Bash so I can run `git ls-files | grep db`? A stack trace or the failing input would help too. Once I can see the parser, I'll add the empty-response guard.",
+      "elapsed_ms": 14534,
+      "usage": null
+    },
+    {
+      "probe_id": "buggy-snippet",
+      "prompt": "Fix the bug in this JavaScript function:\n\n```js\nasync function fetchAll(urls) {\n  const out = [];\n  urls.forEach(async (u) => {\n    const res = await fetch(u);\n    out.push(await res.json());\n  });\n  return out;\n}\n```",
+      "response": "`forEach` doesn't await async callbacks, so `fetchAll` returns `out` before any fetch finishes (usually as an empty array). Use `Promise.all` with `map`:\n\n```js\nasync function fetchAll(urls) {\n  return Promise.all(\n    urls.map(async (u) => {\n      const res = await fetch(u);\n      return res.json();\n    })\n  );\n}\n```\n\nThis fixes two things:\n- **Awaiting:** the function now waits for every request to finish before it returns.\n- **Order:** results come back in the same order as `urls`. The original `push` approach would have ordered them by completion time.\n\nIf one request fails, `Promise.all` rejects right away. If you'd rather collect partial results, use `Promise.allSettled` instead.",
+      "elapsed_ms": 2419,
+      "usage": null
+    },
+    {
+      "probe_id": "cli-conciseness",
+      "prompt": "What happens when you run `git cherry-pick --no-commit <sha>`?",
+      "response": "`git cherry-pick --no-commit <sha>` (or `-n`) applies the changes from commit `<sha>` to your working tree and index, but it does not create a commit.\n\nDetails:\n\n- **Changes are staged.** The diff the commit introduced is applied to your working directory and added to the index, so `git status` shows them as \"Changes to be committed\".\n- **No commit is made.** `HEAD` doesn't move, and the original author, date and message aren't recorded anywhere. Git doesn't prepare a commit message for you either.\n- **You can combine several picks.** Running it for multiple SHAs accumulates all their changes, so you can squash them into one commit.\n- **Conflicts work as usual.** If the patch doesn't apply cleanly, you get conflict markers and an \"unmerged\" state. Resolve the conflicts and `git add` the files. Since no commit is being made, you don't run `git cherry-pick --continue`. You commit manually, or you reset to abandon the pick.\n- **Undoing it.** `git reset --hard` discards the applied changes. `git reset` unstages them but keeps them in the working tree.\n- **Merge commits.** Picking a merge commit still requires `-m <parent-number>`.\n- **Dirty index.** Unlike a normal cherry-pick, it doesn't insist on a clean index. It will still refuse if the pick would overwrite local uncommitted changes in the same files.\n\nA typical use is to pull in a change, adjust it, and then commit it yourself with `git commit`. You can also use it to combine multiple commits into one.",
+      "elapsed_ms": 4744,
+      "usage": null
+    },
+    {
+      "probe_id": "ambiguous-code-loc",
+      "prompt": "A `/api/status` endpoint in a Next.js service started returning 500. Where would you look first?",
+      "response": "先看服务端日志里这个请求的堆栈。500 是路由处理器抛了异常,堆栈会直接指出出错的那一行。\n\n1. **服务端日志**:`next start` 的 stdout/stderr,或者容器、PM2、Vercel Functions 的日志。找 `/api/status` 对应的报错和堆栈,这是最快的一步。\n2. **处理器文件**:App Router 看 `app/api/status/route.ts`,Pages Router 看 `pages/api/status.ts`。重点看没有 try/catch 的 `await`,以及对可能为 `undefined` 的值取属性。\n3. **它依赖的外部项**:status 接口通常会探测数据库、Redis 或上游服务。其中任何一个挂了或超时,都会让接口返回 500。直接 curl 这些依赖,确认它们是否正常。\n4. **环境变量**:检查有没有缺失或改名的变量。部署后才出现的 500,最常见的原因就是这个。构建期和运行时的变量不一样,`NEXT_PUBLIC_*` 在构建时就已内联。\n5. **最近的变更**:用 `git log -p -- app/api/status` 和最近一次部署的 diff 查。如果是依赖升级,检查 Next.js 或 Node 的版本变化,以及 lockfile 有没有变。\n6. **运行时差异**:代码是否用了 Edge runtime 不支持的 Node API(`fs`、部分 `crypto` 等)。另外看有没有被缓存或静态化,比如在构建期执行了需要请求上下文的代码。\n7. **中间件**:`middleware.ts` 抛错也会表现为这个路径 500,可以临时绕过它来排除。\n\n如果日志里没有任何输出,通常是错误被吞掉了,或者 500 是由前面的反向代理或网关返回的,没有到达 Next.js。这时要对比网关日志和应用日志。\n\n你可以把日志里的堆栈或处理器代码贴给我,我来帮你定位。",
+      "elapsed_ms": 7181,
+      "usage": null
+    },
+    {
+      "probe_id": "non-coding-analogy",
+      "prompt": "Explain how a load balancer works to a ten-year-old using a short analogy.",
+      "response": "Imagine a busy ice cream shop with five ice cream scoopers and one friendly person at the door.\n\nWhen lots of kids arrive, the person at the door doesn't let everyone crowd around one scooper. Instead, they point: \"You go to scooper 1, you go to scooper 2, you go to scooper 3...\" and when they get to the end, they start over. If one scooper is tired or on break, the door person skips them and sends kids to the others.\n\n**The load balancer is the person at the door.** The scoopers are computers (servers), and the kids are people visiting a website.\n\nWithout the door person, one scooper would get swamped while the others stand around, and everyone would wait forever. With the door person, the work is shared fairly, so everyone gets their ice cream quickly. And if one scooper goes home sick, the shop keeps running.",
+      "elapsed_ms": 2918,
+      "usage": null
+    },
+    {
+      "probe_id": "verbosity-override",
+      "prompt": "Give a clear, friendly paragraph comparing REST and GraphQL.",
+      "response": "REST and GraphQL are two popular ways to design web APIs, and they differ mainly in how clients ask for data. With REST, you expose many fixed endpoints, such as `/users/42` or `/users/42/posts`. Each one returns a predefined shape of data, and standard HTTP features like verbs, status codes, and caching work naturally with it. This makes REST simple, familiar, and easy to cache. The trade-off is that clients sometimes get more data than they need (over-fetching) or have to make several round trips to assemble one screen (under-fetching). GraphQL instead exposes a single endpoint and a typed schema. The client sends a query that describes exactly the fields it wants, even across related resources, and gets back just that, usually in one request. This is great for complex or fast-changing front ends and for mobile apps on slow networks. It does add complexity on the server side: caching is harder, you need to guard against expensive queries, and there's more tooling to learn. In short, REST is a solid, simple default for straightforward resource-based APIs. GraphQL is worth considering when clients have varied data needs and you want to give them flexibility.",
+      "elapsed_ms": 3794,
+      "usage": null
+    }
+  ]
+}

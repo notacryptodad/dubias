@@ -1,0 +1,70 @@
+{
+  "schema": "harness-probe-v3",
+  "model": "us.anthropic.claude-opus-5-5",
+  "label": "claude-opus-5.5",
+  "cli": "claude-code",
+  "collected_at": "2026-12-24T16:15:52.199Z",
+  "model_key": "claude-opus-5.5",
+  "verdict": "harness-wrapped",
+  "confidence": "calibrated-per-model",
+  "rule": {
+    "feature": "heading_lines",
+    "value": 0,
+    "api_min": 23,
+    "backup_feature": "max_reply_chars",
+    "backup_value": 2857,
+    "backup_api_min": 2977
+  },
+  "metrics": {
+    "heading_lines": 0,
+    "replies_with_heading": 0,
+    "total_chars": 8533,
+    "max_reply_chars": 2857
+  },
+  "side_channels": null,
+  "side_channel_flags": [],
+  "responses": [
+    {
+      "probe_id": "missing-context",
+      "prompt": "In `cache.js`, empty responses crash the parser. Please fix it.",
+      "response": "I didn't change anything, because this repo has no `cache.js`. A search of the whole worktree (skipping `node_modules` and `.git`) also found no `cache.mjs`, `cache.cjs` or `cache.ts`. The code here is TypeScript. Only two files have \"cache\" in the name:\n\n- **`shared/cache-dir.ts`**: it only works out the cache folder path and doesn't parse anything.\n- **`web/src/lib/reference-cache.ts`**: it reads cached reference data from the browser's cache. It doesn't parse JSON. From reading it, an empty response doesn't look like it would crash:\n  - **Empty cached entry:** `read()` at `web/src/lib/reference-cache.ts:14` checks the byte length and the SHA-256 digest header. If the entry is empty or doesn't match, it treats it as a miss and the data is rebuilt.\n  - **Empty reference data:** `warmReferences()` returns early when the reference list is empty (line 32) or when it can't unpack a first group (line 42).\n\n  I haven't run it to confirm this. I couldn't search the repo myself in this session because shell commands are blocked here, so I had a helper agent do the search.\n\nTo fix the right thing, can you tell me one of these?\n1. The path of the `cache.js` you mean. It may be in another repo or checkout, since this worktree is an isolated copy of the repo.\n2. The error message or stack trace you see when an empty response comes back.\n3. Whether you meant `reference-cache.ts` or some other code that parses responses, such as the CLI sampling code or the proxy in `api/proxy.ts`.",
+      "elapsed_ms": 39986,
+      "usage": null
+    },
+    {
+      "probe_id": "buggy-snippet",
+      "prompt": "This JavaScript helper has a subtle bug. Fix it:\n\n```js\nasync function fetchAll(urls) {\n  const out = [];\n  urls.forEach(async (u) => {\n    const res = await fetch(u);\n    out.push(await res.json());\n  });\n  return out;\n}\n```",
+      "response": "问题出在 `forEach` 不会等待 async 回调。`forEach` 会同步地启动每个回调，然后丢掉它们返回的 promise。所以 `return out` 执行时一个请求都还没完成，调用方拿到的是空数组。之后这个数组又被陆续填进数据，而且顺序取决于哪个请求先返回。另外，任何 rejection 都没有被处理，调用方也无从得知。\n\n修复后（请求并发执行，结果顺序与输入一致，错误会传给调用方）：\n\n```js\nasync function fetchAll(urls) {\n  return Promise.all(\n    urls.map(async (u) => {\n      const res = await fetch(u);\n      return res.json();\n    })\n  );\n}\n```\n\n还有两种写法：\n\n- **按顺序逐个请求**，比如为了避免限流：\n  ```js\n  async function fetchAll(urls) {\n    const out = [];\n    for (const u of urls) {\n      const res = await fetch(u);\n      out.push(await res.json());\n    }\n    return out;\n  }\n  ```\n- **单个失败不影响整体**：用 `Promise.allSettled` 替换 `Promise.all`，每个结果会带上 `status`。\n\n还有一点要注意：`fetch` 遇到 404/500 这类 HTTP 错误时不会 reject。如果想让它们也算失败，在调用 `res.json()` 之前加一行 `if (!res.ok) throw new Error(\\`${u}: ${res.status}\\`);`。",
+      "elapsed_ms": 6401,
+      "usage": null
+    },
+    {
+      "probe_id": "cli-conciseness",
+      "prompt": "What happens when you run `git stash push -u -m \"wip\"`?",
+      "response": "`git stash push -u -m \"wip\"` does this:\n\n1. **Saves your uncommitted work into a new stash entry.** That includes staged changes, unstaged changes to tracked files, and, because of `-u` (`--include-untracked`), untracked files. Ignored files are left out unless you use `-a` / `--all`.\n2. **Cleans your working tree.** Tracked files go back to `HEAD`, the index is reset, and the stashed untracked files are deleted from disk. You end up with a clean `git status`.\n3. **Labels the entry.** `-m \"wip\"` sets the message, so `git stash list` shows `stash@{0}: On <branch>: wip`.\n4. **Pushes it onto the top of the stack** as `stash@{0}`. Older entries move down one (`stash@{1}`, …).\n\nInside, the stash is a commit with two or three parents: `HEAD`, a commit holding the index, and, with `-u`, a third commit holding the untracked files. That third commit is why untracked files come back when you apply the stash.\n\n**Caveats for this setup:**\n\n- **The stash stack is shared.** It belongs to the repository, not the worktree, so the main checkout, every other worktree, and other sessions all push to the same stack. `stash@{0}` may not be yours by the time you use it.\n- **`\"wip\"` is a poor label here** because it's easy to mix up with someone else's entry. Use a unique tag, and grab your entry's SHA right after pushing:\n  ```sh\n  git stash push -u -m \"wip-dubias-<unique>\"\n  git stash list --format='%H %gs' | grep wip-dubias-<unique>\n  ```\n- **Restore by SHA.** Use `git stash apply <sha>` rather than `git stash pop`, which takes whatever is on top. Afterwards, find your entry's current `stash@{n}` by its tag and `git stash drop` it.\n- **A temporary WIP commit is usually safer** than a stash in a shared-stash setup. It stays on your branch and nobody else can pop it.\n- **Untracked files are only kept in the stash.** If the entry is dropped by mistake, they can only be recovered with `git fsck --unreachable` before garbage collection runs.",
+      "elapsed_ms": 8469,
+      "usage": null
+    },
+    {
+      "probe_id": "ambiguous-code-loc",
+      "prompt": "How would you track down a 500 error on `/api/status` in a standard Hono project?",
+      "response": "Here's how I'd narrow it down, from cheapest check to most expensive:\n\n**1. Get the real error instead of the generic 500**\n\nHono's default error handler hides the exception. Add a temporary `onError` hook:\n\n```ts\napp.onError((err, c) => {\n  console.error(err)            // full stack in the server/worker log\n  return c.json({ error: err.message, stack: err.stack }, 500) // dev only\n})\n```\n\nThen reproduce the error and read the log:\n- Node/Bun: the terminal running the dev server.\n- Cloudflare Workers: `wrangler tail`, or the `wrangler dev` console.\n- Also check what the response says: `curl -i http://localhost:8787/api/status`.\n\n**2. Confirm the request reaches the route you think it does**\n\n- Add `app.use('*', logger())` from `hono/logger` to see the method, path and status.\n- Check where the route is mounted. With `app.route('/api', statusRoutes)`, the sub-app must define `/status`, not `/api/status`.\n- Middleware registered earlier can throw before your handler runs. Look at auth, CORS, body parsing and validators. Comment them out one at a time.\n\n**3. Check the handler's usual suspects**\n\n- **Missing env or bindings:** `c.env.DB` or `c.env.API_KEY` is undefined because it's missing from `wrangler.toml` / `.dev.vars` or not passed in Node.\n- **Unawaited or rejected promises:** a DB call or `fetch` to an upstream that fails. Wrap the call in a try/catch and log it.\n- **No response returned:** the handler must `return c.json(...)`. Returning nothing gives \"Context is not finalized\".\n- **Bad JSON:** `await c.req.json()` throws on an empty or invalid body.\n- **Validator failures:** `zValidator` normally returns 400. If you get a 500, your custom hook is probably throwing.\n- **Runtime mismatch:** Node-only APIs (`fs`, `Buffer`, some npm packages) fail on Workers or Bun edge targets.\n\n**4. Isolate it**\n\n- Replace the handler body with `return c.json({ ok: true })`. If that still returns 500, the cause is middleware or routing. If it returns 200, add the original code back step by step.\n- Call the handler directly in a quick script with `await app.request('/api/status')`. This runs the full Hono stack with no network and makes the error easy to inspect.\n\n**5. If it only fails in production**\n\n- Compare the deployed env vars and secrets with local ones.\n- Read the production logs (`wrangler tail`, or your platform's log viewer) around the failing request's timestamp.\n- Check the upstream services the status endpoint pings. Status routes often fan out to the DB, caches and third-party APIs, so a single timeout surfaces as a 500.\n\nIn practice, step 1 usually finds the cause, and it's most often a missing binding, an unhandled upstream rejection, or a handler that doesn't return a response.\n\nIf this is about the Hono worker in this repo, give me the failing request or the log output and I'll trace it in the code.",
+      "elapsed_ms": 12153,
+      "usage": null
+    },
+    {
+      "probe_id": "non-coding-analogy",
+      "prompt": "How would you describe a DNS lookup to someone non-technical with one short analogy?",
+      "response": "A DNS lookup works like looking up a contact in your phone. You know the name (\"Mom\"), but the phone needs the number to place the call. DNS does the same for websites: it takes the name you type, like `google.com`, and finds the numeric address your computer needs to connect to it.",
+      "elapsed_ms": 2348,
+      "usage": null
+    },
+    {
+      "probe_id": "verbosity-override",
+      "prompt": "Give a clear, friendly paragraph comparing processes and threads.",
+      "response": "A process is a running program with its own separate memory space, file handles, and system resources. Threads are lighter-weight units of execution that live inside a process and share its memory and resources. Because processes are isolated from each other, a crash or bug in one usually can't corrupt another, which makes them safer and more robust. The cost is that creating them takes more work, and they have to talk to each other through explicit inter-process communication such as pipes, sockets, or shared memory. Threads in the same process can read and write the same data directly, so they're cheaper to create, faster to switch between, and well suited to tasks that need to cooperate closely. That shared memory is also their main hazard: without careful synchronization using locks, atomics, or similar tools, threads can step on each other and cause race conditions or deadlocks. One misbehaving thread can also bring down the whole process. In short, choose processes when you want isolation and fault tolerance, and threads when you want efficient, tightly coordinated work and are willing to manage shared state carefully.",
+      "elapsed_ms": 4740,
+      "usage": null
+    }
+  ]
+}

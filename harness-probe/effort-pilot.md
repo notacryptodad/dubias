@@ -73,3 +73,23 @@ Note: both `kiro-cli` `low` and `high` took `9–10s` and `0.19–0.24` credits,
 2. Optionally test **1 GPT** (e.g. `reasoning.effort: low` vs. `high` on Responses API) and **1 Gemini** bare API endpoint to compare directly against the subagent results above.
 3. Record per-round `autocorr`, `meanAbsDiff`, Dubias `ranking_score`, and Hellinger distance, and note whether the direction matches Gemini (`↑ autocorr`, `↓ meanAbsDiff`).
 4. Commit the API results back to `harness-probe/` (and summarize on `Ikaleio/dubias#74` if confirmed).
+
+## Bare Bedrock results for Claude 5.5 (2026-12-25)
+
+TODO item 1, run with `effort/run-effort-bedrock.mjs` and scored with `node --import ./harness-probe/effort/ts-resolve.mjs harness-probe/effort/score-effort.mjs` (no Bun needed; unmodified detector; bank `1968cc40…7899`, detector `3910a604…0a82`). Full per-run table in `effort/score.md`, raw replies in `effort/results/`, fixed challenges in `effort/challenges.json` (vi 332, it 323, ja 308).
+
+- **`budget_tokens` can't be used on Claude 5.5.** Bedrock rejects `thinking: {type: "enabled", budget_tokens: N}` for Opus, Sonnet and Haiku 5.5; Opus 5.5 also can't disable thinking. The arms are therefore `output_config.effort: low` vs `high` (adaptive thinking), plus Sonnet 5.5 thinking off (`thinking: {type: "between_tools"}`). 3 rounds × 3 challenges each, `max_tokens` 16000; 45/45 replies completed, 44/45 valid.
+- **Effort really changed thinking** (unlike the uncertain `kiro-cli` run): `low` and `off` returned no thinking block and ~900–1,000 output tokens; `high` returned a thinking block on 18/18 replies and 1,400–3,000 output tokens.
+- **Dubias still identifies the model at every effort:** Top-1 correct on 15/15 arm-rounds (98.5–100% where a probability was reported; Sonnet `low` r3 had only 2/3 valid replies, so no probability).
+
+| Model | Arm | autocorr mean [min, max] | meanAbsDiff mean [min, max] | Ranking score mean |
+| --- | --- | --- | --- | ---: |
+| `claude-opus-5.5` | `low` | -0.5926 [-0.6320, -0.5537] | 170.5 [169.4, 171.8] | 4.16 |
+| `claude-opus-5.5` | `high` | -0.5571 [-0.5911, -0.5382] | 169.9 [168.8, 171.5] | 3.75 |
+| `claude-sonnet-5.5` | `off` | -0.6263 [-0.6741, -0.5693] | 171.6 [168.5, 176.0] | 3.43 |
+| `claude-sonnet-5.5` | `low` | -0.5979 [-0.6234, -0.5784] | 172.6 [170.2, 173.9] | 3.60 |
+| `claude-sonnet-5.5` | `high` | -0.5508 [-0.5855, -0.5125] | 171.5 [170.3, 173.8] | 3.99 |
+
+- **Direction matches Gemini for `autocorr` only:** `high` is less negative by +0.036 (Opus) and +0.047 (Sonnet), but the round ranges overlap. `meanAbsDiff` moves by about 1 (Gemini: -9 to -15). Pooled-histogram Hellinger across arms (Opus 0.120, Sonnet 0.170–0.185) is about the same as between rounds of the same arm (Opus 0.110–0.119, Sonnet 0.161–0.191).
+- **Possible signal: ranking score peaks at the reference effort.** The Opus 5.5 reference batch was sampled at `reasoning_effort: low` and Sonnet 5.5's at the default (`high` on Sonnet 5.5); each model scores highest at that effort. The ranges overlap and n = 3 per arm, so this needs more rounds before it supports a downgrade detector.
+- **Conclusion for #74 on Claude 5.5:** with genuine effort changes on the bare API, the integer-choice distribution and step dynamics barely move. An effort fingerprint on Claude would need more rounds or a different signal than `autocorr` / `meanAbsDiff`.

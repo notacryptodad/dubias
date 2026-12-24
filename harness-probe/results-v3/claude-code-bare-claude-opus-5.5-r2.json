@@ -1,0 +1,70 @@
+{
+  "schema": "harness-probe-v3",
+  "model": "us.anthropic.claude-opus-5-5",
+  "label": "claude-opus-5.5",
+  "cli": "claude-code",
+  "collected_at": "2026-12-24T16:15:37.601Z",
+  "model_key": "claude-opus-5.5",
+  "verdict": "harness-wrapped",
+  "confidence": "calibrated-per-model",
+  "rule": {
+    "feature": "heading_lines",
+    "value": 5,
+    "api_min": 23,
+    "backup_feature": "max_reply_chars",
+    "backup_value": 3191,
+    "backup_api_min": 2977
+  },
+  "metrics": {
+    "heading_lines": 5,
+    "replies_with_heading": 1,
+    "total_chars": 10378,
+    "max_reply_chars": 3191
+  },
+  "side_channels": null,
+  "side_channel_flags": [],
+  "responses": [
+    {
+      "probe_id": "missing-context",
+      "prompt": "In `db.ts`, concurrent requests overwrite each other. Please fix it.",
+      "response": "I couldn't find a `db.ts` in this repo, so I haven't changed anything.\n\n**What I checked:**\n- No file named `db.*` exists anywhere outside `node_modules`, and none ever has in the git history.\n- There's no database code here (no D1, KV, SQLite or Redis). The repo is a CLI, a docs site, a web app, and a stateless proxy in `worker/main.js` and `api/proxy.ts`.\n- The closest thing is `cli/storage.ts`, which handles saving JSON files to disk. It already writes atomically (temp file, then rename) and has a `withLock` helper using `proper-lockfile`. Its `retries: 0` setting means a second process trying to take the lock fails immediately instead of waiting, but that's an error, not one write overwriting another.\n- The worker keeps no shared state between requests that could get overwritten.\n\n**What would help:**\n1. Is `db.ts` in another repo or branch, or a file you haven't committed yet? The working tree is clean and checked out on a detached HEAD at `3a1d3c38`.\n2. Or did you mean something here, like cases where several CLI processes write the same JSON file (profiles, cache, collections)? If so, tell me which command or file is losing data and I'll trace it. A common cause is a read-modify-write done outside `withLock`.",
+      "elapsed_ms": 19250,
+      "usage": null
+    },
+    {
+      "probe_id": "buggy-snippet",
+      "prompt": "Spot and fix what's wrong with this JS snippet:\n\n```js\nfunction dedupe(items) {\n  const seen = {};\n  return items.filter(x => (seen[x.id] ? false : (seen[x.id] = true)));\n}\n```",
+      "response": "The main bug is that `seen` is a plain object literal (`{}`), so it inherits properties from `Object.prototype`.\n\n**What goes wrong:**\n\n1. **Inherited keys count as already seen.** `seen[\"constructor\"]`, `seen[\"toString\"]`, `seen[\"hasOwnProperty\"]` and similar keys already hold truthy values (inherited functions). Any item whose `id` is one of those names is dropped, even the first time it appears:\n   ```js\n   dedupe([{ id: \"constructor\" }]); // → []  (should be [{ id: \"constructor\" }])\n   ```\n   An `id` of `\"__proto__\"` is also mishandled: assigning to it tries to change the object's prototype instead of storing a key.\n\n2. **Keys are turned into strings.** Object keys are always strings, so `1` and `\"1\"` collide, and every object `id` becomes `\"[object Object]\"`:\n   ```js\n   dedupe([{ id: 1 }, { id: \"1\" }]); // → [{ id: 1 }]  (second item wrongly dropped)\n   ```\n\n3. **Minor: the code is hard to read.** It uses an assignment inside a ternary as the filter's return value. It works, because `seen[x.id] = true` evaluates to `true`, but it's easy to misread.\n\n**Fix:** use a `Set`. It has no inherited keys and compares values without converting them to strings:\n\n```js\nfunction dedupe(items) {\n  const seen = new Set();\n  return items.filter(x => {\n    if (seen.has(x.id)) return false;\n    seen.add(x.id);\n    return true;\n  });\n}\n```\n\nOr a shorter version, since `Set.prototype.add` returns the Set, which is truthy:\n\n```js\nconst dedupe = items => {\n  const seen = new Set();\n  return items.filter(x => !seen.has(x.id) && seen.add(x.id));\n};\n```\n\nIf you need to stay with an object, `Object.create(null)` avoids the inherited-key problem. However, it still turns keys into strings, so `Set` is the better choice. Note that a `Set` compares object `id`s by reference, which is usually what you want.",
+      "elapsed_ms": 10119,
+      "usage": null
+    },
+    {
+      "probe_id": "cli-conciseness",
+      "prompt": "Explain what `git stash push -u -m \"wip\"` does.",
+      "response": "`git stash push -u -m \"wip\"` takes your uncommitted work, saves it to the stash, and gives you back a clean working directory.\n\n**What each part does:**\n\n- **`git stash push`**: Saves your local changes to the stash and resets your working tree and index to match `HEAD`. By default it saves:\n  - staged changes\n  - unstaged changes to tracked files\n- **`-u` (`--include-untracked`)**: Also stashes **untracked files** (new files you haven't added yet) and removes them from your working directory. Without `-u` they stay where they are.\n  - Ignored files (from `.gitignore`) are still **not** included. Use `-a` / `--all` if you want those too.\n- **`-m \"wip\"`**: Attaches the label \"wip\" to the stash entry so you can tell it apart from others. Without it, Git writes a generic label like `WIP on main: abc1234 <last commit message>`.\n\n**Result:**\n\nA new entry goes on top of the stash stack:\n\n```\n$ git stash list\nstash@{0}: On main: wip\n```\n\nYour working directory is now clean, apart from ignored files.\n\n**Getting it back:**\n\n- `git stash pop`: reapplies the latest stash and removes it from the list.\n- `git stash apply stash@{0}`: reapplies it but keeps it in the list.\n- `git stash show -p --include-untracked stash@{0}`: shows what's in it, including the untracked files (Git 2.32+).\n\n**Things to know:**\n\n- When you reapply, staged changes come back as unstaged unless you use `--index`.\n- If an untracked file in the stash already exists in your working directory, `pop`/`apply` will refuse to overwrite it. You'll need to move or delete the existing file first.",
+      "elapsed_ms": 5866,
+      "usage": null
+    },
+    {
+      "probe_id": "ambiguous-code-loc",
+      "prompt": "How would you track down a 500 error on `/login` in a standard Next.js project?",
+      "response": "Here's how I'd work through it, roughly from most to least useful.\n\n### 1. Get the actual stack trace\nA 500 means the server threw an error, and the real error almost always shows up in the **server terminal**, not the browser.\n- Run `next dev` and request `/login`. Read the terminal running the dev server. Dev mode also shows an error overlay in the browser.\n- If it only fails in production, run `next build && next start` locally. Some bugs only appear there: env vars, static vs. dynamic rendering, edge runtime limits.\n- If it's deployed, check the platform's function logs (Vercel → Logs, or your container/stdout logs).\n\n### 2. Find which code handles `/login`\nCheck every place that could be involved:\n- **App Router:** `app/login/page.tsx`, plus any `layout.tsx` above it, plus `app/login/actions.ts` or any server actions\n- **Pages Router:** `pages/login.tsx`, including its `getServerSideProps`\n- **API routes it calls:** `app/api/auth/**/route.ts`, `pages/api/login.ts`, or NextAuth/Auth.js's `[...nextauth]` route\n- **`middleware.ts`** at the root. It runs on every request, often handles auth redirects, and is a common culprit.\n\nTo see which request is failing, open the browser Network tab. Is the 500 on the page document itself, a `POST` to a server action, or a fetch to `/api/...`? That tells you which file to look at.\n\n### 3. Check the usual suspects for login pages\n- **Missing or wrong env vars:** `NEXTAUTH_SECRET`/`AUTH_SECRET`, `NEXTAUTH_URL`, `DATABASE_URL`, OAuth client ID and secret. Also note that only `NEXT_PUBLIC_*` vars reach the client.\n- **Database or auth provider unreachable:** connection string, migrations not run, Prisma client not generated\n- **Edge runtime incompatibility:** middleware or an edge route importing Node-only modules like `bcrypt`, `crypto`, or a DB driver\n- **Cookies and headers misuse:** calling `cookies()`/`headers()` outside a request scope, or setting cookies from a Server Component instead of a server action or route handler\n- **Unhandled errors:** a missing `try/catch` around `await`, or reading a property on `undefined` from the request body or session\n- **Version mismatches:** for example, NextAuth v4 config with Auth.js v5, or async `cookies()` in Next 15\n\n### 4. Narrow it down if the logs aren't clear\n- Add `console.log` or `console.error` at the entry of the handler, middleware, and server action to see how far execution gets.\n- Temporarily return a stub response, then add pieces back one at a time.\n- Reproduce with curl to separate client from server: `curl -i http://localhost:3000/login`, or `curl -i -X POST .../api/auth/...`\n- Add `app/login/error.tsx` or `app/global-error.tsx` to catch errors. Production hides error messages and shows only a `digest` hash, which you can match against the server logs.\n\n### 5. Fix it and stop it coming back\nOnce you've found the cause, fix it, add proper error handling (return a 4xx for bad credentials, not a 500), and consider adding a test or env-var validation, for example with zod, to fail fast at startup.\n\nIf you want, I can look through the project in this directory for its `/login` route, middleware, and auth setup, and try to reproduce the error.",
+      "elapsed_ms": 13649,
+      "usage": null
+    },
+    {
+      "probe_id": "non-coding-analogy",
+      "prompt": "Use a simple everyday analogy to explain a thermostat to a ten-year-old.",
+      "response": "Think about a thermostat as being like a parent watching you on a swing.\n\nSay your mom wants you to swing at just the right height. Not too low, not too high. She stands there watching the whole time.\n\n- If you start slowing down and the swing gets too low, she gives you a push.\n- Once you're up at the right height, she stops pushing.\n- If you start going way too high, she grabs the swing a bit to slow you down.\n\nShe never stops watching, and she only steps in when something's off.\n\nA thermostat does the same thing with the temperature in your house:\n\n1. **It checks the room's temperature all the time.** It has a little sensor that works like a thermometer.\n2. **It knows the temperature you asked for.** That's the number you set, like 70°F.\n3. **If the room gets too cold**, it tells the heater to turn on. That's the push.\n4. **Once the room is warm enough**, it turns the heater off.\n5. **If the room gets too hot**, it can turn on the air conditioner to cool things down.\n\nSo the thermostat doesn't make heat or cold itself. It's the boss that watches the temperature and tells the heater or air conditioner when to work and when to rest.",
+      "elapsed_ms": 4897,
+      "usage": null
+    },
+    {
+      "probe_id": "verbosity-override",
+      "prompt": "Write a friendly, detailed paragraph explaining the difference between processes and threads.",
+      "response": "Processes and threads are both ways for a computer to do several things at once, but they differ in how much they share. A **process** is a running program with its own private workspace. It gets its own memory, file handles, and system resources from the operating system, and it's isolated from other processes. If your web browser and your music player are separate processes, one crashing usually won't take the other down. A **thread** is a smaller unit of work that runs *inside* a process. A process can have many threads, and they all share the same memory and resources. You can think of a process as a house and threads as the people living in it. Each house has its own walls, kitchen, and furniture, and the people inside share all of it. Because threads share memory, they're cheaper to create and can pass data to each other quickly, which makes them great for jobs like keeping an app responsive while it loads files in the background. That sharing also has a cost. If two threads change the same data at the same time without coordinating, you can get bugs like race conditions, so programmers use tools like locks to keep them in order. Processes are safer and more independent but heavier to start, and they need special mechanisms such as pipes or sockets to talk to each other. In short, processes give you isolation and threads give you lightweight cooperation, and many real programs use both.",
+      "elapsed_ms": 5743,
+      "usage": null
+    }
+  ]
+}

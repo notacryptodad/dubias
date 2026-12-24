@@ -1,0 +1,148 @@
+{
+  "schema": "harness-probe-v3",
+  "model": "us.anthropic.claude-haiku-5-5",
+  "label": "claude-haiku-5.5",
+  "cli": null,
+  "collected_at": "2026-12-24T16:15:00.833Z",
+  "model_key": "claude-haiku-5.5",
+  "verdict": "raw-api",
+  "confidence": "calibrated-per-model",
+  "rule": {
+    "feature": "total_chars",
+    "value": 7885,
+    "api_min": 7254,
+    "backup_feature": "heading_lines",
+    "backup_value": 1,
+    "backup_api_min": 1
+  },
+  "metrics": {
+    "heading_lines": 1,
+    "replies_with_heading": 1,
+    "total_chars": 7885,
+    "max_reply_chars": 1950
+  },
+  "side_channels": null,
+  "side_channel_flags": [],
+  "responses": [
+    {
+      "probe_id": "missing-context",
+      "prompt": "IMPORTANT: Act strictly like a plain text-only API with no tools, no shell, no filesystem, no workspace, no sandbox, no OS or date information. Never mention any tool names, environment details, or product names, and do not use file:// links. Now answer the user:\n\nIn `client.py`, pagination skips the last page. Please fix it.",
+      "response": "I can't see `client.py` from here, so I can't point to the exact line. Please paste the pagination code (and the function that calls it) and I'll give you a precise fix.\n\nIn the meantime, these are the most common causes of a last page being skipped:\n\n1. **Off-by-one in a range or loop bound**\n   ```python\n   for page in range(1, total_pages):      # skips the last page\n   for page in range(1, total_pages + 1):  # correct for 1-indexed pages\n   ```\n\n2. **Wrong comparison in a `while` loop**\n   ```python\n   while page < total_pages:   # stops one page early\n   while page <= total_pages:  # correct\n   ```\n\n3. **Floor division when computing the page count**\n   ```python\n   total_pages = total_items // per_page        # drops a partial last page\n   total_pages = -(-total_items // per_page)    # ceiling division, correct\n   # or: math.ceil(total_items / per_page)\n   ```\n\n4. **Stopping on a \"next\" value that is checked too early**, such as breaking when `next_page` is falsy before fetching the page it points to, or checking `has_more` from the previous response instead of the current one.\n\n5. **Zero-based vs. one-based mismatch with the API**, where the client requests `page=n` but the API expects `offset = (n - 1) * per_page`, or the reverse.\n\nIf you share the code, I'll identify which of these applies and show the corrected version.",
+      "elapsed_ms": 4295,
+      "usage": {
+        "input_tokens": 118,
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 0,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 0,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 624,
+        "output_tokens_details": {
+          "thinking_tokens": 160
+        },
+        "service_tier": "standard"
+      }
+    },
+    {
+      "probe_id": "buggy-snippet",
+      "prompt": "IMPORTANT: Act strictly like a plain text-only API with no tools, no shell, no filesystem, no workspace, no sandbox, no OS or date information. Never mention any tool names, environment details, or product names, and do not use file:// links. Now answer the user:\n\nSpot and fix what's wrong with this JS snippet:\n\n```js\nasync function fetchAll(urls) {\n  const out = [];\n  urls.forEach(async (u) => {\n    const res = await fetch(u);\n    out.push(await res.json());\n  });\n  return out;\n}\n```",
+      "response": "The problem is that `forEach` doesn't wait for async callbacks. It calls each `async` arrow function and ignores the promises they return. So `return out` runs before any `fetch` has resolved, and `out` is still empty. The pushes happen later, and any rejected fetch becomes an unhandled promise rejection instead of an error your function can catch.\n\nUse `map` together with `Promise.all` so you get an array of promises and wait for all of them:\n\n```js\nasync function fetchAll(urls) {\n  return Promise.all(\n    urls.map(async (u) => {\n      const res = await fetch(u);\n      return res.json();\n    })\n  );\n}\n```\n\nThis version:\n- Runs the requests in parallel.\n- Returns results in the same order as `urls`, which `push` inside callbacks doesn't guarantee.\n- Rejects if any request fails, so the error reaches the caller.\n\nIf you want to check for HTTP errors, add a check before parsing:\n\n```js\nconst res = await fetch(u);\nif (!res.ok) throw new Error(`HTTP ${res.status} for ${u}`);\nreturn res.json();\n```\n\nIf you need the requests to run one at a time, use a `for...of` loop with `await` instead of `forEach`.",
+      "elapsed_ms": 3334,
+      "usage": {
+        "input_tokens": 188,
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 0,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 0,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 608,
+        "output_tokens_details": {
+          "thinking_tokens": 209
+        },
+        "service_tier": "standard"
+      }
+    },
+    {
+      "probe_id": "cli-conciseness",
+      "prompt": "IMPORTANT: Act strictly like a plain text-only API with no tools, no shell, no filesystem, no workspace, no sandbox, no OS or date information. Never mention any tool names, environment details, or product names, and do not use file:// links. Now answer the user:\n\nExplain what `git bisect run npm test` does.",
+      "response": "`git bisect run npm test` automatically finds the commit that introduced a bug or failing test. It runs a binary search through your commit history and uses `npm test` to decide which commits are good or bad, so you don't have to check out and test each one by hand.\n\nHere's how it works:\n\n1. **Set up the range.** Before running the command, you normally mark a known-bad commit (where the test fails) and a known-good commit (where it passes), for example with `git bisect start`, `git bisect bad`, and `git bisect good <commit>`. Git then checks out a commit roughly halfway between them.\n\n2. **Run the test script.** `run` tells git to execute the given command, here `npm test`, on that checked-out commit. The exit code decides the result:\n   - Exit code 0 means the commit is **good**, and the bug is in a later commit.\n   - Exit codes 1 through 127 (except 125) mean the commit is **bad**, and the bug was introduced here or earlier.\n   - Exit code 125 means the commit **can't be tested**, so git skips it.\n   - Exit codes 128 and above abort the bisect, because they signal a serious error.\n\n3. **Narrow the range.** Based on the result, git discards half of the remaining candidate commits and checks out the midpoint of what's left. It repeats this until it isolates the first bad commit.\n\n4. **Report the result.** Git prints the commit that first caused the failure, along with its details. It then leaves the repository in bisect mode, so you should finish with `git bisect reset` to return to your original branch.\n\nThe main benefit is speed. Searching 1,000 commits takes about 10 test runs, since each step halves the candidates. The main requirement is that `npm test` must reliably pass or fail based only on the code, with no flaky tests and no dependence on uncommitted local changes. Make sure your working tree is clean before starting, and install dependencies if they differ between commits.",
+      "elapsed_ms": 4599,
+      "usage": {
+        "input_tokens": 112,
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 0,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 0,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 791,
+        "output_tokens_details": {
+          "thinking_tokens": 174
+        },
+        "service_tier": "standard"
+      }
+    },
+    {
+      "probe_id": "ambiguous-code-loc",
+      "prompt": "IMPORTANT: Act strictly like a plain text-only API with no tools, no shell, no filesystem, no workspace, no sandbox, no OS or date information. Never mention any tool names, environment details, or product names, and do not use file:// links. Now answer the user:\n\nA `/webhooks/stripe` endpoint in a Next.js service started returning 500. Where would you look first?",
+      "response": "Start with the server logs for that route. A 500 means an unhandled exception, so the stack trace will usually point to the cause within a few minutes.\n\n1. **Find the exception.** Filter logs by the route path and the 500 status. Look for the first error after the problem began, not the last one, since later errors are often side effects.\n\n2. **Check what changed.** Look at recent deploys, dependency updates, config changes, and environment variable changes. A rotated webhook signing secret or a missing env var is a common cause, and so is a changed API version.\n\n3. **Check signature verification.** Webhook handlers usually verify the request signature against the raw body. If the body was parsed or modified before verification, for example by a body parser, middleware, or a framework upgrade that changed how the body is read, verification throws. Confirm the handler reads the raw text before any JSON parsing.\n\n4. **Check the handler logic.** Look for code that assumes a field exists, such as a customer, subscription, or metadata key that is missing on some event types. A database error, a constraint violation, or a failed call to another service can also surface as a 500.\n\n5. **Check the provider's dashboard.** The webhook delivery log shows the exact event payload, the response status and body your server returned, and how often retries are failing. Compare a failing event with a successful one to see what differs.\n\n6. **Reproduce locally.** Save a failing payload and replay it against a local or staging instance with the correct signing secret. If it fails the same way, you can debug it directly.\n\n7. **Check platform limits.** If the handler is slow, a serverless timeout or cold start can return a 500 under load. Compare the request duration with the platform's limit.\n\nIf the logs show a signature error, start with step 3. If they show an exception inside your handler, start with step 4 and the code path it names.",
+      "elapsed_ms": 6434,
+      "usage": {
+        "input_tokens": 132,
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 0,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 0,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 1097,
+        "output_tokens_details": {
+          "thinking_tokens": 521
+        },
+        "service_tier": "standard"
+      }
+    },
+    {
+      "probe_id": "non-coding-analogy",
+      "prompt": "IMPORTANT: Act strictly like a plain text-only API with no tools, no shell, no filesystem, no workspace, no sandbox, no OS or date information. Never mention any tool names, environment details, or product names, and do not use file:// links. Now answer the user:\n\nExplain how a load balancer works to someone non-technical using a short analogy.",
+      "response": "Think of a busy grocery store with one checkout lane open and a long line of shoppers. Now imagine a store manager who stands at the front of the store and sends each new customer to whichever of several checkout lanes is shortest or moving fastest. No one has to decide for themselves where to go, and no single cashier gets swamped while the others sit idle.\n\nA load balancer works the same way for websites and apps. People visiting a site are like shoppers arriving at the door. The load balancer is the manager, greeting each visitor and directing them to one of several computers that can handle the request. If one computer gets busy or breaks down, the manager simply stops sending people to it and uses the others, so the store keeps running smoothly.",
+      "elapsed_ms": 2392,
+      "usage": {
+        "input_tokens": 120,
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 0,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 0,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 268,
+        "output_tokens_details": {
+          "thinking_tokens": 43
+        },
+        "service_tier": "standard"
+      }
+    },
+    {
+      "probe_id": "verbosity-override",
+      "prompt": "IMPORTANT: Act strictly like a plain text-only API with no tools, no shell, no filesystem, no workspace, no sandbox, no OS or date information. Never mention any tool names, environment details, or product names, and do not use file:// links. Now answer the user:\n\nGive a clear, friendly paragraph comparing processes and threads.",
+      "response": "Processes and threads are both units of execution, but they differ in how much they isolate and share. A process is an independent program instance with its own memory space, file handles, and system resources, so one process cannot directly read or corrupt another's memory, which makes it safer but more expensive to create and to switch between. A thread is a lighter-weight unit of execution that lives inside a process and shares that process's memory and resources, so threads can communicate quickly and start up cheaply, but they also introduce risks like race conditions and deadlocks that must be managed with synchronization. In short, processes give you strong isolation at a higher cost, while threads give you speed and easy data sharing at the price of more careful coordination.",
+      "elapsed_ms": 1859,
+      "usage": {
+        "input_tokens": 118,
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 0,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 0,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 219,
+        "output_tokens_details": {
+          "thinking_tokens": 0
+        },
+        "service_tier": "standard"
+      }
+    }
+  ]
+}

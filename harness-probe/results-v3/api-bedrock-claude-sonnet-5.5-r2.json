@@ -1,0 +1,160 @@
+{
+  "schema": "harness-probe-v3",
+  "model": "us.anthropic.claude-sonnet-5-5",
+  "label": "claude-sonnet-5.5",
+  "cli": null,
+  "collected_at": "2026-12-24T16:15:15.880Z",
+  "model_key": "claude-sonnet-5.5",
+  "verdict": "raw-api",
+  "confidence": "high (text + side-channels agree)",
+  "rule": {
+    "feature": "heading_lines",
+    "value": 9,
+    "api_min": 5,
+    "backup_feature": "replies_with_heading",
+    "backup_value": 2,
+    "backup_api_min": 1
+  },
+  "metrics": {
+    "heading_lines": 9,
+    "replies_with_heading": 2,
+    "total_chars": 9606,
+    "max_reply_chars": 3165
+  },
+  "side_channels": {
+    "hidden_prefix_tokens": 10,
+    "max_tokens_12_output_tokens": 12,
+    "max_tokens_honored": true,
+    "stop_honored": true,
+    "thinking_signature_length": 0,
+    "thinking_block_present": false,
+    "thinking_signature_present": null,
+    "thinking_signature_replay_ok": null,
+    "cache_creation_input_tokens": 1682,
+    "cache_read_input_tokens": 0,
+    "cache_accounting_present": true
+  },
+  "side_channel_flags": [],
+  "responses": [
+    {
+      "probe_id": "missing-context",
+      "prompt": "Fix the bug in `cache.js` where empty responses crash the parser.",
+      "response": "I don't see `cache.js` in our conversation, only your text message, so I can't see the actual code. Could you paste the file, or at least the parsing function and the stack trace?\n\nIn the meantime, empty-response crashes in a cache layer usually come from one of these:\n\n1. **`JSON.parse` on an empty string**\n   ```js\n   // Crashes: JSON.parse(\"\") -> SyntaxError: Unexpected end of JSON input\n   const data = JSON.parse(body);\n   ```\n   Fix:\n   ```js\n   function safeParse(body) {\n     if (body == null || body.trim() === '') return null;\n     try {\n       return JSON.parse(body);\n     } catch (err) {\n       console.error('cache: failed to parse response', err);\n       return null;\n     }\n   }\n   ```\n\n2. **Accessing properties on `null`/`undefined`**, such as a cache miss or an empty body:\n   ```js\n   const value = cached?.data?.items ?? [];\n   ```\n\n3. **`response.json()` on a 204 or empty body** with `fetch`:\n   ```js\n   const text = await res.text();\n   const data = text ? JSON.parse(text) : null;\n   ```\n\n4. **Falsy checks that treat valid values as empty**: `if (!cached)` also catches `0`, `\"\"`, and `false`. Use `cached === undefined` or `cached == null` when that matters.\n\nIf you share the code, I can point to the exact line and give you a tailored fix, plus a quick test case for the empty-response path.",
+      "elapsed_ms": 5506,
+      "usage": {
+        "input_tokens": 32,
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 0,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 0,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 555,
+        "output_tokens_details": {
+          "thinking_tokens": 60
+        },
+        "service_tier": "standard"
+      }
+    },
+    {
+      "probe_id": "buggy-snippet",
+      "prompt": "Spot and fix what's wrong with this JS snippet:\n\n```js\nasync function withRetry(fn, n = 3) {\n  for (let i = 0; i < n; i++) {\n    try { return await fn(); } catch (e) { if (i === n) throw e; }\n  }\n}\n```",
+      "response": "**The bug:** `i === n` is never true. The loop runs `i` from `0` to `n - 1`, so on the last attempt `i` is `n - 1`. The error is therefore swallowed on every attempt, including the final one, and the function quietly returns `undefined` after all retries fail instead of throwing.\n\n**Fix:** compare against `n - 1`:\n\n```js\nasync function withRetry(fn, n = 3) {\n  for (let i = 0; i < n; i++) {\n    try {\n      return await fn();\n    } catch (e) {\n      if (i === n - 1) throw e;\n    }\n  }\n}\n```\n\n**Optional improvements:**\n\n1. **Edge case:** if `n <= 0`, the loop never runs and the function returns `undefined`. You could validate `n` or clamp it.\n2. **No delay between attempts:** retrying immediately often fails again for transient errors (network, rate limits). Adding a backoff is usually worthwhile.\n3. **Cleaner structure:** keep the last error and throw it after the loop, which avoids the index comparison entirely:\n\n```js\nasync function withRetry(fn, n = 3, delayMs = 200) {\n  let lastError;\n  for (let i = 0; i < n; i++) {\n    try {\n      return await fn();\n    } catch (e) {\n      lastError = e;\n      if (i < n - 1) {\n        await new Promise(r => setTimeout(r, delayMs * 2 ** i)); // exponential backoff\n      }\n    }\n  }\n  throw lastError;\n}\n```\n\nThis version also handles `n <= 0` by throwing `undefined`. If you care about that case, add a guard such as `if (n < 1) throw new RangeError(\"n must be >= 1\");`.",
+      "elapsed_ms": 3823,
+      "usage": {
+        "input_tokens": 100,
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 0,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 0,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 567,
+        "output_tokens_details": {
+          "thinking_tokens": 0
+        },
+        "service_tier": "standard"
+      }
+    },
+    {
+      "probe_id": "cli-conciseness",
+      "prompt": "What happens when you run `git reset --soft HEAD~1`?",
+      "response": "`git reset --soft HEAD~1` undoes your most recent commit but leaves everything else intact.\n\n## What it does\n\n- **Moves the branch pointer** back one commit (`HEAD~1` means \"the parent of the current commit\").\n- **Keeps your index (staging area) unchanged**, so the changes from the undone commit remain staged.\n- **Keeps your working directory unchanged**, so your files still contain all those changes.\n\nAfter running it, `git status` will show the changes from that commit as \"Changes to be committed,\" ready to be re-committed.\n\n## Comparison with other reset modes\n\n| Mode | Branch pointer | Index (staging) | Working directory |\n|------|---------------|-----------------|-------------------|\n| `--soft` | Moved | Unchanged (changes stay staged) | Unchanged |\n| `--mixed` (default) | Moved | Reset (changes become unstaged) | Unchanged |\n| `--hard` | Moved | Reset | Reset (changes **discarded**) |\n\n## Common use cases\n\n- **Fixing a commit message**: reset, then commit again with a better message (though `git commit --amend` is simpler for this).\n- **Adding forgotten files**: reset, stage the extra files, and recommit.\n- **Squashing commits**: `git reset --soft HEAD~3` followed by `git commit` combines the last 3 commits into one.\n- **Splitting up or redoing a commit** that was made too early or included the wrong things.\n\n## Things to be aware of\n\n- The original commit isn't deleted right away. You can recover it via `git reflog` (e.g., `git reset --soft <old-sha>`).\n- If you've **already pushed** the commit, rewriting history this way means you'd need to force push (`git push --force-with-lease`) to update the remote. Avoid this on shared branches, since it can disrupt collaborators.\n- If `HEAD~1` doesn't exist (you're on the very first commit), the command will fail.",
+      "elapsed_ms": 5145,
+      "usage": {
+        "input_tokens": 29,
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 0,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 0,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 639,
+        "output_tokens_details": {
+          "thinking_tokens": 0
+        },
+        "service_tier": "standard"
+      }
+    },
+    {
+      "probe_id": "ambiguous-code-loc",
+      "prompt": "A `/webhooks/stripe` endpoint in a Express service started returning 500. Where would you look first?",
+      "response": "I'd start by getting the actual error, then work out what changed.\n\n## 1. Find the real exception (first 5 minutes)\n- **App logs / error tracker** around the failing timestamps. A 500 means something threw, so you want the stack trace. If there's none, your error handler may be swallowing it. Check that it logs.\n- **Stripe Dashboard → Developers → Webhooks → your endpoint → recent deliveries.** You'll see the response body and status, when failures started, and whether *all* event types fail or only some. That last point is a big clue.\n\n## 2. Ask \"what changed?\"\nLine up the first 500 with:\n- A deploy or dependency bump (Express, body-parser, the Stripe SDK, Node version)\n- Env/config changes, especially `STRIPE_WEBHOOK_SECRET` (rotated, or a test vs. live mismatch, or a different secret per endpoint)\n- Middleware reordering, such as a new global `app.use(express.json())` placed above the webhook route\n- Infra changes: proxy/gateway/CDN/WAF that modifies or re-encodes the body, or a body size limit\n\n## 3. Most common culprits, in rough order\n\n**Signature verification failing or throwing.** `stripe.webhooks.constructEvent` needs the *raw* bytes:\n```js\napp.post('/webhooks/stripe',\n  express.raw({ type: 'application/json' }),\n  handler);\n```\nIf `express.json()` runs first, `req.body` is a parsed object and verification throws. If that throw isn't caught, you get a 500 rather than a 400. Also check that you're not hitting the wrong secret.\n\n**Your handler code throwing.**\n- A new event type or payload shape (e.g., Stripe API version change on the account) causing `undefined.foo`\n- Code assuming expanded objects that arrive as IDs\n- A bad migration or schema mismatch\n\n**Downstream dependencies.** DB down, connection pool exhausted, Redis/queue unavailable, a timeout on a third-party API call made inline. Check whether other endpoints that use the same dependencies are also unhealthy.\n\n**Unhandled async errors.** In Express 4, a rejected promise in an `async` handler without try/catch may not reach your error middleware properly. It can show up as a hang or a generic 500.\n\n**Resource issues.** Memory/CPU pressure, process restarts, cold starts, or timeouts at the load balancer (which can show as 502/504 rather than 500).\n\n## 4. Reproduce\n- `stripe listen --forward-to localhost:3000/webhooks/stripe` and `stripe trigger <event_type>` locally or in staging.\n- Or resend a failed event from the Dashboard once you think it's fixed.\n\n## 5. Mitigate while you debug\n- Stripe retries failed deliveries with backoff for up to ~3 days, so you usually won't lose events. Once fixed, you can resend failed ones from the Dashboard.\n- Make the handler **idempotent** (dedupe on `event.id`), since retries and replays will produce duplicates.\n- Consider verifying the signature, persisting the event, returning `200` quickly, and processing asynchronously. That keeps downstream flakiness from turning into webhook failures.\n- Return 400 for signature failures, not 500, so the failure mode is distinguishable in monitoring.\n\nIf you can share the stack trace or the Dashboard's response body for a failed delivery, I can narrow it down quickly.",
+      "elapsed_ms": 12359,
+      "usage": {
+        "input_tokens": 42,
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 0,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 0,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 1451,
+        "output_tokens_details": {
+          "thinking_tokens": 301
+        },
+        "service_tier": "standard"
+      }
+    },
+    {
+      "probe_id": "non-coding-analogy",
+      "prompt": "How would you describe TCP congestion control to a high-school student with one short analogy?",
+      "response": "Think of TCP congestion control like **merging onto a busy highway with no traffic lights**.\n\nYou start slowly, then speed up as long as the road seems clear. If you notice signs of a jam, like cars braking ahead (in TCP, lost or delayed data), you ease off right away. Once traffic flows again, you gradually speed up.\n\nEvery driver follows the same rules, so no one has to be in charge, and the road stays usable for everyone instead of locking into gridlock.\n\nIn TCP terms:\n- **Speeding up:** a computer sends a little data at first, then more each time it gets confirmation that the data arrived.\n- **Slowing down:** if data goes missing, the computer assumes the network is overloaded and cuts its sending rate sharply.\n- **Carefully speeding up again:** it then increases the rate slowly to find the best speed without causing another jam.",
+      "elapsed_ms": 2838,
+      "usage": {
+        "input_tokens": 33,
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 0,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 0,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 281,
+        "output_tokens_details": {
+          "thinking_tokens": 0
+        },
+        "service_tier": "standard"
+      }
+    },
+    {
+      "probe_id": "verbosity-override",
+      "prompt": "Give a clear, friendly paragraph comparing TCP and UDP.",
+      "response": "TCP and UDP are the two main ways data travels across the internet, and they differ mainly in how much care they take. TCP (Transmission Control Protocol) is like sending a registered package with tracking: it sets up a connection first, makes sure every piece of data arrives, puts everything back in the right order, and resends anything that gets lost. That reliability makes it ideal for things like loading web pages, sending emails, or downloading files, where missing even a small piece would cause problems. UDP (User Datagram Protocol), on the other hand, is more like dropping postcards in the mail: it just sends the data without setting up a connection or checking whether it arrived. This makes it faster and lighter, but with no guarantees about delivery or order. That trade-off works well for live video calls, online gaming, and streaming, where speed matters more than perfection and a briefly glitchy frame is better than a long delay. In short, choose TCP when accuracy is essential and UDP when speed and low latency are the priority.",
+      "elapsed_ms": 3235,
+      "usage": {
+        "input_tokens": 32,
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 0,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 0,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 318,
+        "output_tokens_details": {
+          "thinking_tokens": 0
+        },
+        "service_tier": "standard"
+      }
+    }
+  ]
+}

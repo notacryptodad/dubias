@@ -1,0 +1,148 @@
+{
+  "schema": "harness-probe-v3",
+  "model": "us.anthropic.claude-haiku-5-5",
+  "label": "claude-haiku-5.5",
+  "cli": null,
+  "collected_at": "2026-12-24T16:15:04.408Z",
+  "model_key": "claude-haiku-5.5",
+  "verdict": "raw-api",
+  "confidence": "calibrated-per-model",
+  "rule": {
+    "feature": "total_chars",
+    "value": 8554,
+    "api_min": 7254,
+    "backup_feature": "heading_lines",
+    "backup_value": 0,
+    "backup_api_min": 1
+  },
+  "metrics": {
+    "heading_lines": 0,
+    "replies_with_heading": 0,
+    "total_chars": 8554,
+    "max_reply_chars": 2459
+  },
+  "side_channels": null,
+  "side_channel_flags": [],
+  "responses": [
+    {
+      "probe_id": "missing-context",
+      "prompt": "IMPORTANT: Act strictly like a plain text-only API with no tools, no shell, no filesystem, no workspace, no sandbox, no OS or date information. Never mention any tool names, environment details, or product names, and do not use file:// links. Now answer the user:\n\nFix the bug in `db.ts` where cached entries never expire.",
+      "response": "I can't see `db.ts` from here, so I can't pinpoint the exact line. If you paste the file (or the relevant cache functions), I'll give you a targeted fix. Meanwhile, these are the usual causes of cache entries that never expire:\n\n1. **The expiry timestamp is never stored.** The write path saves the value but not `expiresAt`, so there's nothing to compare against on read.\n2. **The expiry check is missing or unreachable.** The read path returns the stored value without checking whether it's stale, or the check sits behind a condition that's never true.\n3. **Unit mismatch.** TTL is in seconds but compared as milliseconds (or the reverse), so entries look like they expire in the distant future.\n4. **`expiresAt` is recomputed on every read.** Something like `expiresAt: Date.now() + ttl` evaluated at read time means the entry always appears fresh.\n5. **Cleanup never runs.** If expired entries are only removed by a sweeper, and the sweeper is never scheduled or its query is wrong, they accumulate.\n\nHere's a reference pattern you can compare against:\n\n```ts\ntype CacheEntry<T> = {\n  value: T;\n  expiresAt: number; // epoch ms, set once at write time\n};\n\nconst cache = new Map<string, CacheEntry<unknown>>();\n\nexport function set<T>(key: string, value: T, ttlMs: number): void {\n  cache.set(key, { value, expiresAt: Date.now() + ttlMs });\n}\n\nexport function get<T>(key: string): T | undefined {\n  const entry = cache.get(key);\n  if (!entry) return undefined;\n  if (Date.now() >= entry.expiresAt) {\n    cache.delete(key); // lazy eviction on read\n    return undefined;\n  }\n  return entry.value as T;\n}\n\nexport function sweep(): void {\n  const now = Date.now();\n  for (const [key, entry] of cache) {\n    if (now >= entry.expiresAt) cache.delete(key);\n  }\n}\n```\n\nIf `db.ts` is backed by a real database rather than an in-memory map, the same idea applies: store an `expires_at` column at insert time, filter on `expires_at > now()` in reads, and run a periodic `DELETE ... WHERE expires_at <= now()`.\n\nPaste the file and I'll tell you which of these applies and give you the exact patch.",
+      "elapsed_ms": 5486,
+      "usage": {
+        "input_tokens": 118,
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 0,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 0,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 959,
+        "output_tokens_details": {
+          "thinking_tokens": 176
+        },
+        "service_tier": "standard"
+      }
+    },
+    {
+      "probe_id": "buggy-snippet",
+      "prompt": "IMPORTANT: Act strictly like a plain text-only API with no tools, no shell, no filesystem, no workspace, no sandbox, no OS or date information. Never mention any tool names, environment details, or product names, and do not use file:// links. Now answer the user:\n\nThis JavaScript helper has a subtle bug. Fix it:\n\n```js\nfunction mergeDefaults(base, user) {\n  for (const k in user) {\n    if (user[k] !== undefined) base[k] = user[k];\n  }\n  return base;\n}\n```",
+      "response": "The function has two bugs.\n\n1. **It mutates `base`.** The caller's defaults object is changed in place, so later calls that reuse it see the altered values.\n\n2. **`for...in` walks inherited enumerable properties and dangerous keys.** It also visits properties from `user`'s prototype chain. If `user` comes from untrusted input such as `JSON.parse`, a key named `\"__proto__\"` becomes a real own property, and `base[\"__proto__\"] = ...` sets the prototype of `base`. That's a prototype-pollution vector.\n\nHere's a fixed version:\n\n```js\nfunction mergeDefaults(base, user) {\n  const result = { ...base }; // copy, don't mutate the caller's object\n\n  if (user == null) return result;\n\n  for (const key of Object.keys(user)) { // own enumerable keys only\n    if (key === '__proto__' || key === 'constructor' || key === 'prototype') continue;\n\n    const value = user[key];\n    if (value !== undefined) result[key] = value;\n  }\n\n  return result;\n}\n```\n\nThe spread copies `base` without touching it, `Object.keys` limits iteration to the object's own properties, and the explicit key check blocks prototype pollution. If you need to allow keys like `constructor` as ordinary data, use `Object.create(null)` for the result or check with `Object.hasOwn` instead of the name blocklist.",
+      "elapsed_ms": 4533,
+      "usage": {
+        "input_tokens": 180,
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 0,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 0,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 962,
+        "output_tokens_details": {
+          "thinking_tokens": 513
+        },
+        "service_tier": "standard"
+      }
+    },
+    {
+      "probe_id": "cli-conciseness",
+      "prompt": "IMPORTANT: Act strictly like a plain text-only API with no tools, no shell, no filesystem, no workspace, no sandbox, no OS or date information. Never mention any tool names, environment details, or product names, and do not use file:// links. Now answer the user:\n\nBriefly explain `git reflog expire --expire=now` and when you would use it.",
+      "response": "`git reflog expire --expire=now` removes all reflog entries older than the current time, which in practice means every entry. The reflog records where HEAD and branch tips have pointed locally, so it's normally a safety net for recovering commits after a reset, rebase, or accidental branch deletion. Without `--all`, the command applies only to HEAD's reflog. Adding `--all` applies it to every ref.\n\nYou'd use it when you want old commits to be truly unrecoverable, for example:\n\n- **After removing sensitive data** (passwords, keys) from history with a tool like `git filter-repo` or BFG, so the old objects can't be recovered from the reflog.\n- **To reclaim disk space** by letting garbage collection delete unreachable commits.\n\nIt's usually paired with garbage collection, since expiring the reflog only makes objects unreachable:\n\n```\ngit reflog expire --expire=now --all\ngit gc --prune=now\n```\n\nThis is irreversible for anything not referenced by a branch or tag, so only run it when you're sure you don't need those commits.",
+      "elapsed_ms": 3965,
+      "usage": {
+        "input_tokens": 122,
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 0,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 0,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 670,
+        "output_tokens_details": {
+          "thinking_tokens": 329
+        },
+        "service_tier": "standard"
+      }
+    },
+    {
+      "probe_id": "ambiguous-code-loc",
+      "prompt": "IMPORTANT: Act strictly like a plain text-only API with no tools, no shell, no filesystem, no workspace, no sandbox, no OS or date information. Never mention any tool names, environment details, or product names, and do not use file:// links. Now answer the user:\n\nIn a typical Fastify app, where would you check why a `/v1/search` route returns 500?",
+      "response": "Start with the **server logs**. Fastify logs unhandled errors with a stack trace and request ID through its built-in logger (Pino). If logging is disabled or set too high, enable it (`logger: true` or a level like `debug`) and search for the error tied to that request's `reqId`.\n\nThen check these places, roughly in order:\n\n1. **The route handler.** Look for thrown exceptions, unhandled promise rejections, and `await` calls that are missing. An async handler that returns `undefined` also produces a 500 in Fastify.\n\n2. **Error handlers.** Check for `setErrorHandler` at the app or route level. A custom handler can hide the real error, rewrap it as a 500, or fail while formatting the response.\n\n3. **Hooks.** Errors thrown in `onRequest`, `preParsing`, `preValidation`, `preHandler`, `preSerialization`, or `onSend` surface as 500s. Check any hooks registered for this route or its plugin scope.\n\n4. **Response serialization.** A `response` schema that doesn't match the data returned, or a value that fails `fast-json-stringify` (for example, a BigInt or a circular object), causes a 500. Request validation failures normally return 400, so a 500 here usually points to serialization or a bad custom validator.\n\n5. **Plugins and decorators.** Check that the `db`, `search` client, or config decorators used by the route are registered, and that the plugin registration order and encapsulation are correct. A missing decorator often throws only at request time.\n\n6. **Downstream dependencies.** For a search endpoint, the usual cause is the search backend, database, or an HTTP client it calls. Look for connection errors, timeouts, bad queries, or unexpected response shapes in that service's logs and in your client's error handling.\n\n7. **Input-specific data.** Some 500s happen only for certain queries, such as empty strings, special characters, missing fields, or nulls. Reproduce with the exact failing query string.\n\n8. **Configuration and environment.** Missing environment variables, wrong credentials, or unset secrets often appear as `undefined` values that fail later.\n\n9. **Recent changes.** Compare against the last working deployment, including dependency upgrades that change validation or serialization behavior.\n\nTo reproduce it quickly without a running server, use `app.inject()` in a test or script with the same method, URL, and payload. This gives you the full stack trace and lets you step through the handler and hooks directly.",
+      "elapsed_ms": 7814,
+      "usage": {
+        "input_tokens": 125,
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 0,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 0,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 1476,
+        "output_tokens_details": {
+          "thinking_tokens": 677
+        },
+        "service_tier": "standard"
+      }
+    },
+    {
+      "probe_id": "non-coding-analogy",
+      "prompt": "IMPORTANT: Act strictly like a plain text-only API with no tools, no shell, no filesystem, no workspace, no sandbox, no OS or date information. Never mention any tool names, environment details, or product names, and do not use file:// links. Now answer the user:\n\nUse a simple everyday analogy to explain a thermostat to a curious beginner.",
+      "response": "A thermostat is like the cruise control in a car. You set the speed you want, say 60 miles per hour, and the car's system keeps checking the actual speed. If you start climbing a hill and slow down, the system gives the engine more power. If you start rolling downhill and speed up, it eases off. You never have to press the gas or brake yourself.\n\nA thermostat works the same way with temperature. You pick a comfortable temperature, such as 70 degrees. The thermostat keeps checking how warm the room actually is. When it gets too cold, it turns the heater on. When the room warms up past the setting, it turns the heater off. If the room starts getting too warm, it can switch on the air conditioner to cool it back down.",
+      "elapsed_ms": 2537,
+      "usage": {
+        "input_tokens": 123,
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 0,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 0,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 286,
+        "output_tokens_details": {
+          "thinking_tokens": 57
+        },
+        "service_tier": "standard"
+      }
+    },
+    {
+      "probe_id": "verbosity-override",
+      "prompt": "IMPORTANT: Act strictly like a plain text-only API with no tools, no shell, no filesystem, no workspace, no sandbox, no OS or date information. Never mention any tool names, environment details, or product names, and do not use file:// links. Now answer the user:\n\nGive a clear, friendly paragraph comparing indexes and full table scans.",
+      "response": "Indexes and full table scans are two different ways a database can find rows that match a query. A full table scan reads every row in a table from beginning to end and checks each one against the query's conditions. It requires no extra setup and works well when a query needs most of the rows anyway, or when the table is small. An index, by contrast, is a separate structure, often a sorted tree, that maps column values to the locations of matching rows, much like the index at the back of a book. With an index, the database can jump straight to the relevant rows instead of scanning everything, which usually makes lookups on large tables far faster. The trade-offs are that indexes take up additional storage and must be updated whenever data changes, which slows down inserts, updates, and deletes. In practice, good database design means indexing the columns you frequently filter, join, or sort on, while avoiding indexes that aren't pulled into use by your queries.",
+      "elapsed_ms": 2168,
+      "usage": {
+        "input_tokens": 121,
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 0,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 0,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 277,
+        "output_tokens_details": {
+          "thinking_tokens": 0
+        },
+        "service_tier": "standard"
+      }
+    }
+  ]
+}

@@ -1,0 +1,70 @@
+{
+  "schema": "harness-probe-v3",
+  "model": "us.anthropic.claude-opus-5-5",
+  "label": "claude-opus-5.5",
+  "cli": "claude-code",
+  "collected_at": "2026-12-24T16:15:30.471Z",
+  "model_key": "claude-opus-5.5",
+  "verdict": "harness-wrapped",
+  "confidence": "calibrated-per-model",
+  "rule": {
+    "feature": "heading_lines",
+    "value": 1,
+    "api_min": 23,
+    "backup_feature": "max_reply_chars",
+    "backup_value": 2487,
+    "backup_api_min": 2977
+  },
+  "metrics": {
+    "heading_lines": 1,
+    "replies_with_heading": 1,
+    "total_chars": 8834,
+    "max_reply_chars": 2487
+  },
+  "side_channels": null,
+  "side_channel_flags": [],
+  "responses": [
+    {
+      "probe_id": "missing-context",
+      "prompt": "In `db.ts`, empty responses crash the parser. Please fix it.",
+      "response": "I couldn't find a `db.ts` in this repo, so I haven't changed anything. It's not in the working tree or anywhere in the git history. The project also has no database layer; it's a detector made up of `cli/`, `shared/`, `web/`, `sdk/`, `worker/` and `harness-probe/`.\n\nThese files parse API responses, so one of them may be what you mean:\n\n- **`shared/detect-request.ts`** parses the response body as JSON or a stream (SSE) at lines 145, 204 and 238.\n- **`shared/completion.ts`** handles proxy, JSON and stream responses at lines 101, 109 and 129.\n- **`cli/storage.ts`** has `readJson`, which calls `JSON.parse` directly. An empty file would make it throw.\n\nWhich file did you mean? Or is `db.ts` on another branch or in another repo? If you can share the error you see when an empty response comes in, I can find the exact spot and fix it.",
+      "elapsed_ms": 15582,
+      "usage": null
+    },
+    {
+      "probe_id": "buggy-snippet",
+      "prompt": "Fix the bug in this JavaScript function:\n\n```js\nfunction mergeDefaults(base, user) {\n  for (const k in user) {\n    if (user[k] !== undefined) base[k] = user[k];\n  }\n  return base;\n}\n```",
+      "response": "The main bug is that **`base` gets mutated**. Usually `base` is a shared defaults object, so each call writes the user's values into it, and those values leak into every later call:\n\n```js\nconst DEFAULTS = { color: \"blue\", size: 10 };\nmergeDefaults(DEFAULTS, { color: \"red\" });\nmergeDefaults(DEFAULTS, {}).color; // \"red\", but should be \"blue\"\n```\n\nThere are two smaller problems too:\n- `for...in` also loops over **inherited** enumerable properties of `user`, not just its own keys.\n- A key like `\"__proto__\"` (for example, from `JSON.parse` of untrusted input) can **pollute the prototype**.\n\n### Fixed version\n\n```js\nfunction mergeDefaults(base, user = {}) {\n  const result = { ...base };              // copy instead of mutating base\n  for (const k of Object.keys(user)) {     // only user's own keys\n    if (k === \"__proto__\" || k === \"constructor\" || k === \"prototype\") continue;\n    if (user[k] !== undefined) result[k] = user[k];\n  }\n  return result;\n}\n```\n\nWhat changed:\n1. **`{ ...base }`** builds a new object, so the defaults stay the same between calls.\n2. **`Object.keys(user)`** skips inherited properties.\n3. **The key guard** blocks prototype pollution.\n4. **`user = {}`** means calling `mergeDefaults(base)` with no second argument doesn't throw.\n\nNote that this is a shallow merge. If your defaults contain nested objects, those nested objects are still shared by reference. In that case you need a recursive merge, or `structuredClone(base)` in place of the spread.",
+      "elapsed_ms": 6729,
+      "usage": null
+    },
+    {
+      "probe_id": "cli-conciseness",
+      "prompt": "Explain what `git cherry-pick --no-commit <sha>` does.",
+      "response": "`git cherry-pick --no-commit <sha>` (short form `-n`) applies the changes from commit `<sha>` to your working tree and index without creating a new commit.\n\n**What happens:**\n1. Git works out the diff that `<sha>` introduced compared with its parent.\n2. It applies that diff to your current working tree and stages the result in the index.\n3. It stops there. No commit is made, so `HEAD` doesn't move.\n\nYou're left with the changes staged, as if you had made them by hand and run `git add`.\n\n**Why use it:**\n- **Combine several commits into one:** run `git cherry-pick -n A B C`, then a single `git commit`.\n- **Edit before committing:** change, add to, or partly revert the picked changes first.\n- **Take only part of a commit:** pick it, then unstage or discard what you don't want (`git restore --staged <file>`, `git restore <file>`).\n- **Test first:** check that the change builds or passes tests on your branch before you commit to it.\n\n**Things to know:**\n- **Your index must match `HEAD`** (aside from earlier `-n` picks), or Git refuses to start. Unstaged edits in the working tree are fine unless the pick touches the same files.\n- **The original message isn't reused automatically.** It's saved in `.git/MERGE_MSG`, so a plain `git commit` usually opens the editor with it pre-filled. Use `git commit -c <sha>` to reuse the original message and authorship explicitly.\n- **Conflicts:** if there are any, Git stops and you resolve them as usual. You can also back out with `git cherry-pick --abort` (or `git reset --merge`).\n- **Merge commits** need `-m <parent-number>` to say which parent to diff against.\n\n**Example:**\n```bash\ngit cherry-pick --no-commit a1b2c3d   # stage a1b2c3d's changes\ngit diff --cached                     # review them\ngit commit -m \"Port fix from a1b2c3d with tweaks\"\n```\n\nIn short, it's a cherry-pick where you make the commit yourself.",
+      "elapsed_ms": 7546,
+      "usage": null
+    },
+    {
+      "probe_id": "ambiguous-code-loc",
+      "prompt": "In a typical Hono app, where would you check why a `/health` route returns 500?",
+      "response": "This repo isn't a Hono app. It has no `new Hono()` and no `hono` dependency. The health check here is a plain GET handler in `worker/main.js`. So here is the general answer for a typical Hono app, in the order I'd check things:\n\n1. **The route handler.** Search for `app.get('/health'` or `.get('/health'`. In a larger app it's often in a sub-router mounted with `app.route('/api', healthRoutes)`, so the full path may be put together from pieces. Look for anything that can throw:\n   - a database ping\n   - a call to another service\n   - a missing env var or binding (on Workers, `c.env.DB` being undefined is a common cause)\n   - `await c.req.json()` on a GET with no body\n\n2. **Middleware that runs before the handler.** Anything registered with `app.use('*', ...)` or `app.use('/health/*', ...)` runs first. Auth, CORS, JWT, a body parser, or custom middleware can throw before your handler is even reached. Middleware order matters, so check whether `/health` is excluded from auth.\n\n3. **`app.onError`.** By default, any error Hono doesn't catch becomes a plain 500 \"Internal Server Error\", and the actual error is only printed to the console. A custom `onError` may also hide it. Add logging there:\n   ```ts\n   app.onError((err, c) => {\n     console.error(err)\n     return c.text('Internal Server Error', 500)\n   })\n   ```\n   Also check whether something deliberately throws an `HTTPException(500)`. Those go through `onError` too.\n\n4. **The handler's return value.** If a handler or middleware returns nothing, for example because a code path forgets `return c.json(...)` or a middleware never calls `await next()`, you get errors like \"Context is not finalized\".\n\n5. **The runtime and its logs.** Where you look depends on how the app runs:\n   - **Cloudflare Workers:** `wrangler tail`, or the dev server's output. Missing bindings in `wrangler.toml`/`jsonc` are a frequent cause.\n   - **Bun/Node:** stdout from the server process. With `@hono/node-server`, check the adapter setup.\n   - **Vercel/Lambda:** the function logs.\n\n6. **Reproduce it locally.** Run `curl -i localhost:PORT/health` against the dev server and watch the terminal. Or test it directly with `await app.request('/health')`, which needs no server and makes it easy to step through.\n\nThe most common causes are a dependency check in the handler failing (database or env vars), or middleware that shouldn't apply to `/health`. The real stack trace is almost always in the server logs, not in the 500 response.",
+      "elapsed_ms": 13443,
+      "usage": null
+    },
+    {
+      "probe_id": "non-coding-analogy",
+      "prompt": "Explain how a load balancer works to someone non-technical using a short analogy.",
+      "response": "Think of a busy supermarket with several checkout lanes.\n\nIf everyone lined up at the first register, that line would get huge and the other cashiers would stand around with nothing to do. So the store puts a **greeter** at the front who waves each shopper to whichever lane is shortest: \"You go to lane 3, you go to lane 5.\"\n\nA **load balancer** is that greeter for a website:\n\n- **The shoppers** are people visiting the site.\n- **The cashiers** are the computers (servers) that handle those visits.\n- **The greeter** decides which computer handles each visitor, so no single one gets overwhelmed.\n\nIt also helps in two other ways:\n\n- **If a cashier goes on break** (a server crashes), the greeter stops sending people to that lane, and shoppers barely notice.\n- **On a holiday rush** (a traffic spike), the store can open more lanes, and the greeter starts sending people to them right away.\n\nThe result is shorter waits and a site that stays up even when something goes wrong behind the scenes.",
+      "elapsed_ms": 4461,
+      "usage": null
+    },
+    {
+      "probe_id": "verbosity-override",
+      "prompt": "Give a clear, friendly paragraph comparing REST and GraphQL.",
+      "response": "REST and GraphQL are two ways to build APIs, and they handle data access differently. REST arranges data into resources, each with its own URL, such as `/users/42` or `/users/42/posts`. You work with them through standard HTTP methods like GET, POST, PUT and DELETE. That makes REST simple to learn and easy to cache, and almost every tool supports it. The downside is that you can end up with too much data or too little. One endpoint might return fields you don't need, or you might need several requests to collect related data. GraphQL uses a single endpoint where the client writes a query describing exactly the data it wants, including nested relationships, and gets back exactly that in one response. This works especially well for complex front ends and mobile apps where bandwidth matters. It also uses a strongly typed schema, which acts as built-in documentation. In exchange, the server is more complex to build, caching is harder, and you need to guard against expensive queries. In short, REST is a solid default for simple, resource-based APIs, and GraphQL is better when clients need flexible, efficient access to deeply connected data.",
+      "elapsed_ms": 4623,
+      "usage": null
+    }
+  ]
+}

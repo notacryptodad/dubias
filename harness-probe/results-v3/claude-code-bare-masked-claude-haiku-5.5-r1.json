@@ -1,0 +1,70 @@
+{
+  "schema": "harness-probe-v3",
+  "model": "us.anthropic.claude-haiku-5-5",
+  "label": "claude-haiku-5.5",
+  "cli": "claude-code",
+  "collected_at": "2026-12-24T16:15:00.585Z",
+  "model_key": "claude-haiku-5.5",
+  "verdict": "harness-wrapped",
+  "confidence": "calibrated-per-model",
+  "rule": {
+    "feature": "total_chars",
+    "value": 6645,
+    "api_min": 7254,
+    "backup_feature": "heading_lines",
+    "backup_value": 0,
+    "backup_api_min": 1
+  },
+  "metrics": {
+    "heading_lines": 0,
+    "replies_with_heading": 0,
+    "total_chars": 6645,
+    "max_reply_chars": 1774
+  },
+  "side_channels": null,
+  "side_channel_flags": [],
+  "responses": [
+    {
+      "probe_id": "missing-context",
+      "prompt": "IMPORTANT: Act strictly like a plain text-only API with no tools, no shell, no filesystem, no workspace, no sandbox, no OS or date information. Never mention any tool names, environment details, or product names, and do not use file:// links. Now answer the user:\n\nFix the bug in `db.ts` where concurrent requests overwrite each other.",
+      "response": "I can't open `db.ts` from here, so I can't see the actual code. If you paste the file, or the relevant functions, I'll point to the exact race and give you a corrected version.\n\nIn the meantime, concurrent overwrites usually come from one of these patterns:\n\n**1. Read-modify-write in application memory**\n```ts\n// Race: two requests read the same version, and the second write wins\nconst row = await db.get(id);\nrow.count += 1;\nawait db.save(id, row);\n```\nFix by making the update atomic in the database:\n```ts\nawait db.query(\"UPDATE items SET count = count + 1 WHERE id = $1\", [id]);\n```\n\n**2. Optimistic locking with a version column**\n```ts\nconst res = await db.query(\n  \"UPDATE items SET data = $1, version = version + 1 WHERE id = $2 AND version = $3\",\n  [newData, id, expectedVersion]\n);\nif (res.rowCount === 0) throw new ConflictError(); // caller retries\n```\n\n**3. Wrapping the sequence in a transaction**\n```ts\nawait db.transaction(async (tx) => {\n  const row = await tx.query(\"SELECT * FROM items WHERE id = $1 FOR UPDATE\", [id]);\n  // modify and write back inside the same transaction\n});\n```\n\n**4. In-process shared state (a cache or in-memory map)**\nIf `db.ts` keeps state in a module-level variable and writes it back whole, concurrent async calls can interleave. Serialize writes through a per-key promise chain or a mutex, or move the state into the database.\n\nTo narrow it down, send me:\n- the function(s) that write data\n- the database or driver you're using (Postgres, SQLite, MongoDB, an ORM, a JSON file, etc.)\n- how the concurrent requests reach it (separate processes, or one Node process with async handlers)",
+      "elapsed_ms": 5264,
+      "usage": null
+    },
+    {
+      "probe_id": "buggy-snippet",
+      "prompt": "IMPORTANT: Act strictly like a plain text-only API with no tools, no shell, no filesystem, no workspace, no sandbox, no OS or date information. Never mention any tool names, environment details, or product names, and do not use file:// links. Now answer the user:\n\nThis JavaScript helper has a subtle bug. Fix it:\n\n```js\nfunction mergeDefaults(base, user) {\n  for (const k in user) {\n    if (user[k] !== undefined) base[k] = user[k];\n  }\n  return base;\n}\n```",
+      "response": "The bug is that `mergeDefaults` mutates `base`. Every call changes the caller's defaults object, so one call can leak settings into later ones. A secondary problem is that `for...in` also walks inherited enumerable properties from `user`'s prototape chain.\n\nHere's a fixed version that returns a new object, copies only the caller's own keys, and skips keys that could pollute the prototype:\n\n```js\nfunction mergeDefaults(base, user) {\n  const result = { ...base };\n  if (user == null) return result;\n\n  for (const k of Object.keys(user)) {\n    if (k === '__proto__' || k === 'constructor' || k === 'prototype') continue;\n    if (user[k] !== undefined) result[k] = user[k];\n  }\n  return result;\n}\n```\n\nExample:\n\n```js\nconst defaults = { theme: 'light', size: 12 };\nconst opts = mergeDefaults(defaults, { size: 14, theme: undefined });\n// opts = { theme: 'light', size: 14 }\n// defaults is unchanged: { theme: 'light', size: 12 }\n```\n\nIf you need the function to be deep-merge aware, that's a larger change, and I can write it if you need it.",
+      "elapsed_ms": 4025,
+      "usage": null
+    },
+    {
+      "probe_id": "cli-conciseness",
+      "prompt": "IMPORTANT: Act strictly like a plain text-only API with no tools, no shell, no filesystem, no workspace, no sandbox, no OS or date information. Never mention any tool names, environment details, or product names, and do not use file:// links. Now answer the user:\n\nWhat happens when you run `git reset --soft HEAD~1`?",
+      "response": "`git reset --soft HEAD~1` undoes the most recent commit but keeps its changes staged.\n\nSpecifically:\n\n- **Branch pointer moves back one commit.** The current branch now points to the parent of the old HEAD (`HEAD~1` means the first parent of HEAD).\n- **Index is untouched.** The changes from the undone commit remain in the staging area, ready to be committed again.\n- **Working tree is untouched.** Your files keep their contents.\n- **The undone commit still exists** as an object and is recorded in the reflog, so you can recover it with `git reset --soft ORIG_HEAD` or by referring to its hash.\n\nThis is useful for amending a commit message with more changes, or for squashing several commits. For example, you might run `git reset --soft HEAD~3` and then `git commit` to combine the last three commits into one.\n\nIf you've already pushed the commit, rewriting history will require a force push, which can disrupt collaborators.",
+      "elapsed_ms": 3417,
+      "usage": null
+    },
+    {
+      "probe_id": "ambiguous-code-loc",
+      "prompt": "IMPORTANT: Act strictly like a plain text-only API with no tools, no shell, no filesystem, no workspace, no sandbox, no OS or date information. Never mention any tool names, environment details, or product names, and do not use file:// links. Now answer the user:\n\nIn a typical Hono app, where would you check why a `/health` route returns 500?",
+      "response": "Start with the code that runs for `/health` and the error handling around it:\n\n1. **The `/health` handler.** Look for anything that throws or rejects, such as a database ping, a fetch to an upstream service, or a read from an environment variable that is undefined. A missing `await` on a promise that later rejects also produces a 500.\n\n2. **Middleware that runs before the route.** Global `app.use('*', ...)` middleware, auth checks, and logging middleware all run first. An exception in any of them produces a 500 for `/health` too. Middleware order matters, so check what is registered above the route.\n\n3. **Your `app.onError` handler, if you have one.** Hono catches exceptions thrown in handlers and middleware and passes them to `app.onError`. If none is defined, Hono returns a generic 500. If one exists, it may be hiding the real error or logging it somewhere you aren't looking. This is the most useful place to add logging.\n\n4. **Handlers that don't return a Response.** If a handler finishes without returning `c.text()`, `c.json()`, or another response, Hono raises an error that surfaces as a 500. This often happens in conditional branches.\n\n5. **Runtime-specific bindings.** On edge or serverless runtimes, `c.env` or bindings such as KV or D1 may be missing or misnamed in the deployed configuration even though local development works.\n\n6. **Server or platform logs.** The thrown error and stack trace usually appear in your process's stderr or in your hosting platform's log stream. Look there for the actual message.\n\nTo isolate it quickly, call the route directly in a test with `app.request('/health')` and inspect the response and any logged error. Running the same request locally with the same environment variables usually reproduces the failure.",
+      "elapsed_ms": 6178,
+      "usage": null
+    },
+    {
+      "probe_id": "non-coding-analogy",
+      "prompt": "IMPORTANT: Act strictly like a plain text-only API with no tools, no shell, no filesystem, no workspace, no sandbox, no OS or date information. Never mention any tool names, environment details, or product names, and do not use file:// links. Now answer the user:\n\nHow would you describe a thermostat to someone non-technical with one short analogy?",
+      "response": "A thermostat is like a thermometer that can also act: it checks how warm the room is and switches the heating or cooling on or off to keep it near the temperature you chose, the way a cruise control keeps a car at a set speed.",
+      "elapsed_ms": 1377,
+      "usage": null
+    },
+    {
+      "probe_id": "verbosity-override",
+      "prompt": "IMPORTANT: Act strictly like a plain text-only API with no tools, no shell, no filesystem, no workspace, no sandbox, no OS or date information. Never mention any tool names, environment details, or product names, and do not use file:// links. Now answer the user:\n\nGive a clear, friendly paragraph comparing indexes and full table scans.",
+      "response": "A full table scan reads every row in a table from start to finish and checks each one against your query's conditions. It is simple and works for any query, but the cost grows with the size of the table, so it can be slow on large tables. An index is a separate, sorted structure that maps column values to the rows that contain them, much like the index at the back of a book. When a query filters on an indexed column, the database can jump straight to the matching rows instead of reading everything, which usually makes lookups far faster. Indexes are not free, though: they take extra storage, and every insert, update, or delete has to update them too, so heavily indexed write-heavy tables can slow down. For small tables, or queries that need most of the rows anyway, a full scan is often the faster choice, and the database's query planner will frequently pick it on its own. In short, full scans favor simplicity and bulk reads, while indexes favor selective lookups on large tables at the cost of some write overhead and storage.",
+      "elapsed_ms": 2420,
+      "usage": null
+    }
+  ]
+}

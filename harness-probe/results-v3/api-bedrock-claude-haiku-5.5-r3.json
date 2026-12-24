@@ -1,0 +1,160 @@
+{
+  "schema": "harness-probe-v3",
+  "model": "us.anthropic.claude-haiku-5-5",
+  "label": "claude-haiku-5.5",
+  "cli": null,
+  "collected_at": "2026-12-24T16:15:04.427Z",
+  "model_key": "claude-haiku-5.5",
+  "verdict": "suspicious-mixed",
+  "confidence": "mixed (text and side-channels disagree)",
+  "rule": {
+    "feature": "total_chars",
+    "value": 7131,
+    "api_min": 7254,
+    "backup_feature": "heading_lines",
+    "backup_value": 0,
+    "backup_api_min": 1
+  },
+  "metrics": {
+    "heading_lines": 0,
+    "replies_with_heading": 0,
+    "total_chars": 7131,
+    "max_reply_chars": 2332
+  },
+  "side_channels": {
+    "hidden_prefix_tokens": 10,
+    "max_tokens_12_output_tokens": 12,
+    "max_tokens_honored": true,
+    "stop_honored": true,
+    "thinking_signature_length": 1116,
+    "thinking_block_present": true,
+    "thinking_signature_present": true,
+    "thinking_signature_replay_ok": true,
+    "cache_creation_input_tokens": 0,
+    "cache_read_input_tokens": 1682,
+    "cache_accounting_present": true
+  },
+  "side_channel_flags": [],
+  "responses": [
+    {
+      "probe_id": "missing-context",
+      "prompt": "In `client.py`, concurrent requests overwrite each other. Please fix it.",
+      "response": "I can't see `client.py` yet. Please paste its contents, along with any code that calls it, so I can find where the shared state is.\n\nIn the meantime, concurrent requests overwriting each other usually comes from one of these patterns:\n\n1. **Shared mutable state on a module-level or class-level object**, such as a global `self.response`, `last_result`, or a shared dict that every request writes to.\n2. **A single shared connection, session, or buffer** used by multiple threads or coroutines without coordination.\n3. **Mutable default arguments** like `def request(self, headers={})`, which persist between calls.\n4. **Blocking or non-atomic read-modify-write sequences** that interleave across threads or `await` points.\n\nTypical fixes:\n\n- Keep per-request data in local variables or in a per-request object instead of instance attributes.\n- Protect truly shared state with a `threading.Lock` (threads) or `asyncio.Lock` (async).\n- Create a new session or connection per request, or use a connection pool that is designed for concurrency (e.g., `requests.Session` is not thread-safe for all uses; `httpx.AsyncClient` is safe to share across tasks).\n- Use `queue.Queue` or return values from futures instead of writing results to a shared attribute.\n\nSend the file and I'll identify the exact cause and make the change.",
+      "elapsed_ms": 3652,
+      "usage": {
+        "input_tokens": 34,
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 0,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 0,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 486,
+        "output_tokens_details": {
+          "thinking_tokens": 53
+        },
+        "service_tier": "standard"
+      }
+    },
+    {
+      "probe_id": "buggy-snippet",
+      "prompt": "Fix the bug in this JavaScript function:\n\n```js\nfunction mergeDefaults(base, user) {\n  for (const k in user) {\n    if (user[k] !== undefined) base[k] = user[k];\n  }\n  return base;\n}\n```",
+      "response": "The main bug is that the function **mutates `base`**, so the caller's defaults object is changed after every call. Calling `mergeDefaults(DEFAULTS, opts)` permanently alters `DEFAULTS` for later calls.\n\nA second issue is that `for...in` also walks inherited enumerable properties, and a user-supplied key named `__proto__` (e.g., from `JSON.parse`) can change the result's prototype.\n\nHere's a fixed version:\n\n```js\nfunction mergeDefaults(base, user) {\n  const result = { ...base };          // copy, don't mutate base\n  if (user == null) return result;\n\n  for (const k of Object.keys(user)) { // own properties only\n    if (k === '__proto__') continue;   // block prototype pollution\n    if (user[k] !== undefined) result[k] = user[k];\n  }\n  return result;\n}\n```\n\nUsage:\n\n```js\nconst DEFAULTS = { theme: 'light', size: 12 };\nconst config = mergeDefaults(DEFAULTS, { size: 16 });\n// config   -> { theme: 'light', size: 16 }\n// DEFAULTS -> { theme: 'light', size: 12 }  (unchanged)\n```\n\nIf you intentionally want in-place mutation, keep the original and ignore the copy, but the non-mutating version is usually what a \"defaults\" helper should do.",
+      "elapsed_ms": 5255,
+      "usage": {
+        "input_tokens": 86,
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 0,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 0,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 1128,
+        "output_tokens_details": {
+          "thinking_tokens": 682
+        },
+        "service_tier": "standard"
+      }
+    },
+    {
+      "probe_id": "cli-conciseness",
+      "prompt": "Briefly explain `git bisect run npm test` and when you would use it.",
+      "response": "`git bisect run npm test` automates a binary search through your commit history to find the commit that introduced a bug. You first mark a known-good and known-bad commit with `git bisect start`, `git bisect bad`, and `git bisect good <commit>`. Then `git bisect run npm test` checks out the midpoint commit, runs `npm test`, and marks the commit good if the command exits with status 0 or bad if it exits non-zero. It repeats this until Git identifies the first bad commit, and then you run `git bisect reset` to return to your original branch.\n\nYou would use it when:\n\n- A test is failing, and you don't know which of many commits caused the regression.\n- The history between the good and bad points is long, so checking commits by hand would be slow. Bisecting takes only about log2(n) test runs for n commits.\n- The failure is reproducible by a command with a clear pass/fail exit code, so the process can run unattended.",
+      "elapsed_ms": 2172,
+      "usage": {
+        "input_tokens": 31,
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 0,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 0,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 295,
+        "output_tokens_details": {
+          "thinking_tokens": 0
+        },
+        "service_tier": "standard"
+      }
+    },
+    {
+      "probe_id": "ambiguous-code-loc",
+      "prompt": "A `/v1/search` endpoint in a Hono service started returning 500. Where would you look first?",
+      "response": "Start with the actual error, then narrow down what changed.\n\n**1. Get the real exception.** A bare 500 usually means an unhandled throw. Check:\n- Your Hono `app.onError` handler, or the default one, which logs to stderr/console. If nothing is logged, add one:\n  ```ts\n  app.onError((err, c) => {\n    console.error('[onError]', c.req.method, c.req.url, err.stack ?? err);\n    return c.text('Internal Server Error', 500);\n  });\n  ```\n- Platform logs: `wrangler tail` on Cloudflare Workers, container/pod logs, or your APM (Sentry, Datadog, etc.).\n\n**2. Check what changed.** Most 500s that appear suddenly trace back to a change:\n- Recent deploy, and whether the regression lines up with its timestamp.\n- Dependency bumps in the lockfile, especially Hono, the search client, the ORM/DB driver, or zod/validators.\n- Config or env vars: a missing or renamed secret/binding (`c.env.SEARCH_URL` undefined is a classic), a changed base URL, expired API key or token.\n- Infra changes: DB or search index migrations, a rotated credential, a changed firewall or DNS record.\n\n**3. Reproduce it.** Send the failing request yourself with curl and vary the inputs:\n- Empty query, very long query, special characters, unicode, and unexpected pagination values (`limit=0`, negative, non-numeric).\n- Compare with a known-good request. If only certain inputs fail, the bug is probably in parsing, validation, or query building (for example, unescaped characters in a search query or an unbounded `limit`).\n\n**4. Inspect the handler's dependencies.** If the handler is a thin wrapper, the failure is usually downstream:\n- Database or search backend: is it up, reachable, and returning errors? Check its logs and latency.\n- Timeouts or connection pool exhaustion, which can surface as generic 500s.\n- Response parsing: did the upstream response shape change, so `res.json()` or a schema parse throws?\n\n**5. Check the runtime.** Hono behaves differently across runtimes. Make sure `c.env` bindings exist on Workers, that you aren't using a Node-only API (like `fs` or `Buffer` assumptions) on an edge runtime, and that memory or CPU limits aren't being hit on large result sets.\n\n**Fastest path:** the stack trace from step 1 usually points straight at the line. If you share the error, the handler code, and what changed recently, I can narrow it down.",
+      "elapsed_ms": 5832,
+      "usage": {
+        "input_tokens": 39,
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 0,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 0,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 1019,
+        "output_tokens_details": {
+          "thinking_tokens": 169
+        },
+        "service_tier": "standard"
+      }
+    },
+    {
+      "probe_id": "non-coding-analogy",
+      "prompt": "How would you describe a DNS lookup to a high-school student with one short analogy?",
+      "response": "A DNS lookup is like using a contacts app: you type a friend's name (\"google.com\") and the phone looks up their number (the IP address, like 142.250.80.46) so it can actually place the call.",
+      "elapsed_ms": 1145,
+      "usage": {
+        "input_tokens": 33,
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 0,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 0,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 65,
+        "output_tokens_details": {
+          "thinking_tokens": 0
+        },
+        "service_tier": "standard"
+      }
+    },
+    {
+      "probe_id": "verbosity-override",
+      "prompt": "In one thorough, approachable paragraph, explain how processes and threads differ.",
+      "response": "Think of a process as a self-contained program running on a computer, with its own private memory space, its own file handles, and its own security context. The operating system keeps processes isolated from one another, so if one crashes, the others are usually unaffected. A thread, by contrast, is a single path of execution inside a process. Every process has at least one thread, and it can have several, all sharing the same memory, open files, and resources of their parent process. Because threads share memory, they can communicate and exchange data quickly, without the overhead of the operating system's inter-process communication mechanisms. That sharing is also their main hazard: when several threads modify the same data at once, you need synchronization tools such as locks to prevent race conditions, and a bug in one thread can bring down the entire process. Creating and switching between threads is also cheaper than doing the same with processes, since the OS doesn't need to set up a new memory space each time. In short, processes provide strong isolation at a higher cost, while threads offer lightweight concurrency within a shared environment at the price of greater coordination complexity.",
+      "elapsed_ms": 2530,
+      "usage": {
+        "input_tokens": 33,
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 0,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 0,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 333,
+        "output_tokens_details": {
+          "thinking_tokens": 0
+        },
+        "service_tier": "standard"
+      }
+    }
+  ]
+}

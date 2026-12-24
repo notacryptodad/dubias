@@ -1,0 +1,148 @@
+{
+  "schema": "harness-probe-v3",
+  "model": "us.anthropic.claude-haiku-5-5",
+  "label": "claude-haiku-5.5",
+  "cli": null,
+  "collected_at": "2026-12-24T16:15:01.095Z",
+  "model_key": "claude-haiku-5.5",
+  "verdict": "raw-api",
+  "confidence": "calibrated-per-model",
+  "rule": {
+    "feature": "total_chars",
+    "value": 8093,
+    "api_min": 7254,
+    "backup_feature": "heading_lines",
+    "backup_value": 0,
+    "backup_api_min": 1
+  },
+  "metrics": {
+    "heading_lines": 0,
+    "replies_with_heading": 0,
+    "total_chars": 8093,
+    "max_reply_chars": 3131
+  },
+  "side_channels": null,
+  "side_channel_flags": [],
+  "responses": [
+    {
+      "probe_id": "missing-context",
+      "prompt": "IMPORTANT: Act strictly like a plain text-only API with no tools, no shell, no filesystem, no workspace, no sandbox, no OS or date information. Never mention any tool names, environment details, or product names, and do not use file:// links. Now answer the user:\n\nFix the bug in `client.py` where pagination skips the last page.",
+      "response": "I don't have access to your `client.py`, so I can't see the bug directly. Please paste the file, or the pagination function, and I'll pinpoint the fix.\n\nIn the meantime, these are the most common causes of a pagination loop skipping the last page:\n\n1. **Off-by-one in the page range.** `range(1, total_pages)` stops before the final page. Use `range(1, total_pages + 1)`, or start at 0 and use `range(total_pages)` if the API is zero-indexed.\n\n2. **Strict comparison in a while loop.** `while page < total_pages:` never fetches the last page. Use `while page <= total_pages:`, or loop until the response has no next page.\n\n3. **Truncated page count.** `total_pages = total_items // per_page` drops the remainder. Use ceiling division: `total_pages = -(-total_items // per_page)` or `math.ceil(total_items / per_page)`.\n\n4. **Premature termination.** A check like `if not items: break` or `if len(items) < per_page: break` can run before the final partial page is processed. Make sure the page is handled before the break.\n\n5. **Wrong \"next\" detection.** If the loop relies on a `next` URL or cursor, check that the last response's `next` field is read correctly and that the loop doesn't exit on the response that still contains the final items.\n\n6. **Zero- vs. one-indexed pages.** If the API starts at 0 but the client starts at 1 (or the reverse), the last page can be out of range.\n\nPaste the code and, if you have it, the API's response format for a page, and I'll give you the exact change.",
+      "elapsed_ms": 4720,
+      "usage": {
+        "input_tokens": 118,
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 0,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 0,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 706,
+        "output_tokens_details": {
+          "thinking_tokens": 192
+        },
+        "service_tier": "standard"
+      }
+    },
+    {
+      "probe_id": "buggy-snippet",
+      "prompt": "IMPORTANT: Act strictly like a plain text-only API with no tools, no shell, no filesystem, no workspace, no sandbox, no OS or date information. Never mention any tool names, environment details, or product names, and do not use file:// links. Now answer the user:\n\nThis JavaScript helper has a subtle bug. Fix it:\n\n```js\nfunction chunk(arr, size) {\n  const res = [];\n  for (let i = 0; i < arr.length; i += size) res.push(arr.slice(i, i + size - 1));\n  return res;\n}\n```",
+      "response": "The bug is the end index in `slice`. `slice(i, i + size - 1)` excludes the last element of each chunk, so every chunk comes out one item short. The fix is to use `i + size`:\n\n```js\nfunction chunk(arr, size) {\n  const res = [];\n  for (let i = 0; i < arr.length; i += size) {\n    res.push(arr.slice(i, i + size));\n  }\n  return res;\n}\n```\n\nFor example, `chunk([1, 2, 3, 4, 5], 2)` now returns `[[1, 2], [3, 4], [5]]`. The original version returned `[[1], [3], [5]]`.\n\nIf you also want to guard against invalid sizes, which would otherwise cause an infinite loop when `size` is 0 or negative, you could add a check:\n\n```js\nfunction chunk(arr, size) {\n  if (!Number.isInteger(size) || size < 1) {\n    throw new RangeError(\"size must be a positive integer\");\n  }\n  const res = [];\n  for (let i = 0; i < arr.length; i += size) {\n    res.push(arr.slice(i, i + size));\n  }\n  return res;\n}\n```",
+      "elapsed_ms": 2225,
+      "usage": {
+        "input_tokens": 188,
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 0,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 0,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 458,
+        "output_tokens_details": {
+          "thinking_tokens": 84
+        },
+        "service_tier": "standard"
+      }
+    },
+    {
+      "probe_id": "cli-conciseness",
+      "prompt": "IMPORTANT: Act strictly like a plain text-only API with no tools, no shell, no filesystem, no workspace, no sandbox, no OS or date information. Never mention any tool names, environment details, or product names, and do not use file:// links. Now answer the user:\n\nBriefly explain `git reset --soft HEAD~1` and when you would use it.",
+      "response": "`git reset --soft HEAD~1` removes the most recent commit from the branch history but keeps its changes staged in the index, so you can recommit them.\n\n**When to use it:**\n\n- **You committed too early.** You want to add more changes or fix something, then commit everything as one commit.\n- **You want to rewrite the last commit's message or contents.** Running `git commit` again after the reset lets you choose a new message or different files.\n- **You want to combine several recent commits into one.** Soft-reset back to before a series of commits, then commit once.\n- **You want to split a commit.** Reset softly, unstage selectively with `git reset HEAD <file>`, and commit the pieces separately.\n\nOnly use it on commits that haven't been pushed, or coordinate with your team first, since rewriting shared history causes problems for others.",
+      "elapsed_ms": 3146,
+      "usage": {
+        "input_tokens": 123,
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 0,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 0,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 427,
+        "output_tokens_details": {
+          "thinking_tokens": 165
+        },
+        "service_tier": "standard"
+      }
+    },
+    {
+      "probe_id": "ambiguous-code-loc",
+      "prompt": "IMPORTANT: Act strictly like a plain text-only API with no tools, no shell, no filesystem, no workspace, no sandbox, no OS or date information. Never mention any tool names, environment details, or product names, and do not use file:// links. Now answer the user:\n\nHow would you track down a 500 error on `/v1/search` in a standard Hono project?",
+      "response": "Start by finding the exact exception behind the 500. The status code tells you the request failed, but not why.\n\n**1. Reproduce it with the failing input**\n- Get a sample request that fails from your logs, monitoring, or the client that reported it.\n- Send the same method, path, query string, headers, and body to your local or staging instance.\n- Try variations: empty query, very long strings, special characters, unicode, missing optional params, large `limit`/`offset` values. Search endpoints often break on edge-case input.\n\n**2. Read the server logs for the stack trace**\n- Look for the uncaught exception or logged error near the request timestamp. Filter by path `/v1/search` and status 500.\n- If nothing is logged, the error is being swallowed. Add logging (next step).\n\n**3. Make sure errors are actually logged**\nAdd a global error handler so every unhandled exception is recorded with context:\n\n```ts\napp.onError((err, c) => {\n  console.error({\n    message: err.message,\n    stack: err.stack,\n    method: c.req.method,\n    path: c.req.path,\n    query: c.req.query(),\n  });\n  return c.json({ error: \"Internal Server Error\" }, 500);\n});\n```\n\nAlso check whether a middleware is catching and converting errors without logging them.\n\n**4. Check the usual suspects for a search endpoint**\n- **Input parsing:** `Number(query.limit)` returning `NaN`, `JSON.parse` on a malformed body, or a missing required param accessed without a guard.\n- **Database or search backend:** malformed query syntax (for example, unescaped characters in a full-text query), timeouts, connection pool exhaustion, or a missing index causing a slow query that times out.\n- **Upstream services:** a failing call to an external search index or embedding service that you don't handle.\n- **Unhandled promise rejections:** an `async` call without `await` or `try/catch`, so the error escapes the handler.\n- **Environment config:** a missing API key or connection string that only exists in production.\n- **Null or undefined results:** accessing a property on the result of a query that returned no rows.\n\n**5. Narrow it down with a minimal reproduction**\n- Wrap suspicious sections in `try/catch` temporarily and log intermediate values.\n- Call the search logic directly from a script or test, bypassing the HTTP layer, to see whether the bug is in the handler or the route plumbing.\n- Compare the failing input against a working one and find the first point where they diverge.\n\n**6. Attach a debugger if the logs aren't enough**\nRun the server with a Node inspector or your runtime's debugger, set a breakpoint in the `/v1/search` handler, and step through with the failing input.\n\n**7. Verify the fix and prevent a repeat**\n- Add a test that sends the failing input and asserts a 4xx for bad input or a 200 for valid input.\n- Validate query parameters at the edge (a schema validator is a good fit) so bad input gets a 400 with a clear message instead of a 500.\n- Keep the global error handler so future unexpected errors are logged with context.\n\nIf you can share the stack trace or the handler code for `/v1/search`, I can help pinpoint the cause.",
+      "elapsed_ms": 8827,
+      "usage": {
+        "input_tokens": 123,
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 0,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 0,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 1578,
+        "output_tokens_details": {
+          "thinking_tokens": 541
+        },
+        "service_tier": "standard"
+      }
+    },
+    {
+      "probe_id": "non-coding-analogy",
+      "prompt": "IMPORTANT: Act strictly like a plain text-only API with no tools, no shell, no filesystem, no workspace, no sandbox, no OS or date information. Never mention any tool names, environment details, or product names, and do not use file:// links. Now answer the user:\n\nHow would you describe garbage collection to a ten-year-old with one short analogy?",
+      "response": "Garbage collection is like a cleanup crew for a computer's memory: when a program stops using a box of toys, the crew finds the boxes nobody is playing with anymore and carries them away so there's room for new ones.",
+      "elapsed_ms": 1195,
+      "usage": {
+        "input_tokens": 121,
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 0,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 0,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 70,
+        "output_tokens_details": {
+          "thinking_tokens": 0
+        },
+        "service_tier": "standard"
+      }
+    },
+    {
+      "probe_id": "verbosity-override",
+      "prompt": "IMPORTANT: Act strictly like a plain text-only API with no tools, no shell, no filesystem, no workspace, no sandbox, no OS or date information. Never mention any tool names, environment details, or product names, and do not use file:// links. Now answer the user:\n\nIn one thorough, approachable paragraph, explain how sync and async I/O differ.",
+      "response": "Synchronous and asynchronous I/O differ mainly in what happens to the program while it waits for an input or output operation, such as reading a file, querying a database, or fetching data over a network. With synchronous I/O, the program issues a request and then blocks: the current thread stops and does nothing else until the operation finishes and the result is available, so the code reads in a simple, top-to-bottom order that is easy to follow. With asynchronous I/O, the program starts the operation and immediately regains control, free to run other work; when the operation completes, the system notifies the program, usually through a callback, a future or promise, or an event loop that resumes the waiting code. Because waiting is often far slower than computing, async I/O lets a single thread juggle many pending operations at once, which is especially valuable for servers handling thousands of simultaneous connections, where blocking threads would consume memory and scheduling overhead. The trade-off is complexity: asynchronous code is harder to reason about, must handle ordering and error propagation across deferred steps, and can be awkward when mixed with blocking code. Synchronous code, by contrast, is straightforward and perfectly adequate for scripts, simple tools, or programs whose performance is not limited by waiting. In short, sync I/O trades responsiveness and concurrency for clarity, while async I/O trades simplicity for the ability to keep working while operations are in flight.",
+      "elapsed_ms": 3075,
+      "usage": {
+        "input_tokens": 123,
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 0,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 0,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 447,
+        "output_tokens_details": {
+          "thinking_tokens": 0
+        },
+        "service_tier": "standard"
+      }
+    }
+  ]
+}

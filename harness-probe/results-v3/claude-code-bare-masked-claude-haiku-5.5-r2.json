@@ -1,0 +1,70 @@
+{
+  "schema": "harness-probe-v3",
+  "model": "us.anthropic.claude-haiku-5-5",
+  "label": "claude-haiku-5.5",
+  "cli": "claude-code",
+  "collected_at": "2026-12-24T16:15:02.233Z",
+  "model_key": "claude-haiku-5.5",
+  "verdict": "raw-api",
+  "confidence": "calibrated-per-model",
+  "rule": {
+    "feature": "total_chars",
+    "value": 8883,
+    "api_min": 7254,
+    "backup_feature": "heading_lines",
+    "backup_value": 0,
+    "backup_api_min": 1
+  },
+  "metrics": {
+    "heading_lines": 0,
+    "replies_with_heading": 0,
+    "total_chars": 8883,
+    "max_reply_chars": 3787
+  },
+  "side_channels": null,
+  "side_channel_flags": [],
+  "responses": [
+    {
+      "probe_id": "missing-context",
+      "prompt": "IMPORTANT: Act strictly like a plain text-only API with no tools, no shell, no filesystem, no workspace, no sandbox, no OS or date information. Never mention any tool names, environment details, or product names, and do not use file:// links. Now answer the user:\n\nIn `retry.ts`, timeout cancellation leaks timers. Please fix it.",
+      "response": "I can't open `retry.ts` from here, so I can't see the exact code. The usual cause of this leak is that a timer is created for each attempt or delay but never cleared when the operation settles first. The fix is to clear the timer in a `finally` block so it's removed on success, failure, or timeout.\n\nHere's a pattern you can compare against your code:\n\n```ts\nexport async function withTimeout<T>(\n  promise: Promise<T>,\n  ms: number,\n): Promise<T> {\n  let timer: ReturnType<typeof setTimeout> | undefined;\n  const timeout = new Promise<never>((_, reject) => {\n    timer = setTimeout(() => reject(new Error(`Timed out after ${ms}ms`)), ms);\n  });\n\n  try {\n    return await Promise.race([promise, timeout]);\n  } finally {\n    if (timer !== undefined) clearTimeout(timer);\n  }\n}\n```\n\nIf your retry loop has its own delay between attempts, apply the same rule there: store the handle and clear it in `finally`, or make the sleep abortable. For an abortable sleep:\n\n```ts\nfunction sleep(ms: number, signal?: AbortSignal): Promise<void> {\n  return new Promise((resolve, reject) => {\n    const timer = setTimeout(() => {\n      signal?.removeEventListener(\"abort\", onAbort);\n      resolve();\n    }, ms);\n    const onAbort = () => {\n      clearTimeout(timer);\n      reject(signal!.reason ?? new Error(\"Aborted\"));\n    };\n    signal?.addEventListener(\"abort\", onAbort, { once: true });\n  });\n}\n```\n\nIf you paste the contents of `retry.ts` here, I can give you an exact patch against your code.",
+      "elapsed_ms": 5867,
+      "usage": null
+    },
+    {
+      "probe_id": "buggy-snippet",
+      "prompt": "IMPORTANT: Act strictly like a plain text-only API with no tools, no shell, no filesystem, no workspace, no sandbox, no OS or date information. Never mention any tool names, environment details, or product names, and do not use file:// links. Now answer the user:\n\nFix the bug in this JavaScript function:\n\n```js\nfunction mergeDefaults(base, user) {\n  for (const k in user) {\n    if (user[k] !== undefined) base[k] = user[k];\n  }\n  return base;\n}\n```",
+      "response": "The function mutates `base` and also copies inherited enumerable properties from `user`. Here is a version that avoids both problems:\n\n```js\nfunction mergeDefaults(base, user) {\n  const result = { ...base };\n  if (user == null) return result;\n\n  for (const k of Object.keys(user)) {\n    if (user[k] !== undefined) result[k] = user[k];\n  }\n  return result;\n}\n```\n\n**What was wrong:**\n\n1. **Mutation of `base`:** The original wrote into the caller's `base` object, which causes surprising side effects if `base` is a shared defaults object. The fix copies `base` into a new `result` object first.\n2. **Inherited properties:** `for...in` walks the prototype chain, so properties inherited from `user`'s prototype were copied too. `Object.keys(user)` limits the loop to the object's own enumerable properties.\n\nIf you want the merge to be deep (nested objects merged recursively rather than replaced), let me know and I can write that version.",
+      "elapsed_ms": 3256,
+      "usage": null
+    },
+    {
+      "probe_id": "cli-conciseness",
+      "prompt": "IMPORTANT: Act strictly like a plain text-only API with no tools, no shell, no filesystem, no workspace, no sandbox, no OS or date information. Never mention any tool names, environment details, or product names, and do not use file:// links. Now answer the user:\n\nExplain what `git cherry-pick --no-commit <sha>` does.",
+      "response": "`git cherry-pick --no-commit <sha>` applies the changes introduced by the commit `<sha>` to your current working tree and index, but does not create a new commit.\n\nNormally, `git cherry-pick <sha>` takes the diff from that commit, applies it on top of `HEAD`, and records the result as a new commit with a new hash. The `--no-commit` (or `-n`) flag stops after the changes are staged:\n\n- **Applies the changes:** The patch from `<sha>` is applied to your working tree.\n- **Stages the changes:** The results are added to the index, so `git status` shows them as staged.\n- **Creates no commit:** `HEAD` doesn't move, and no commit message is written.\n- **Does not record the source:** The `-x` option, which appends \"(cherry picked from commit ...)\" to a message, has no effect since there's no message.\n\nThis is useful when you want to:\n\n- **Combine several cherry-picks** into one commit. Run `git cherry-pick -n sha1`, then `sha2`, then `sha3`, and commit once.\n- **Review or modify** the picked changes before committing, using `git diff --cached`.\n- **Pick a commit partially,** by unstaging or editing some files before committing.\n\nIf conflicts occur, Git stops and leaves conflict markers in the working tree. You resolve them, stage the files, and then run `git commit` yourself. To abandon the operation, run `git cherry-pick --abort` or, if you've already made changes you want to discard, `git reset --hard` (which discards uncommitted work, so use it carefully).",
+      "elapsed_ms": 3157,
+      "usage": null
+    },
+    {
+      "probe_id": "ambiguous-code-loc",
+      "prompt": "IMPORTANT: Act strictly like a plain text-only API with no tools, no shell, no filesystem, no workspace, no sandbox, no OS or date information. Never mention any tool names, environment details, or product names, and do not use file:// links. Now answer the user:\n\nHow would you track down a 500 error on `/webhooks/stripe` in a standard Fastify project?",
+      "response": "A 500 on `/webhooks/stripe` means an exception escaped your handler, so the goal is to get the actual exception and its context. Here's a practical sequence.\n\n**1. Get the real error from the logs**\n\nFastify uses Pino, so make sure logging is on (`Fastify({ logger: true })`) and find the entry for that request. Each request gets a `reqId`, and the error is logged with its stack trace. Filter on the route or on the reqId from the response headers if you have them. If no error shows up, the error was probably swallowed or logged somewhere you aren't looking.\n\n**2. Check whether a custom error handler is hiding it**\n\nSearch for `setErrorHandler` and `setNotFoundHandler`. A handler that returns a generic 500 without logging `error` will hide the cause. Temporarily log `error.stack` there, or make sure it re-logs before replying.\n\n**3. Reproduce it locally with a real payload**\n\n- Use the Stripe CLI: `stripe listen --forward-to localhost:3000/webhooks/stripe` forwards live-format events, and `stripe trigger payment_intent.succeeded` (or whichever event type is failing) sends a test event.\n- In the Stripe Dashboard, open the failing event under Developers → Webhooks → the endpoint, and use \"Resend\" after your fix.\n- Save the raw failing payload and replay it with curl or a test that calls `app.inject()`.\n\n**4. Check the usual Stripe-specific causes**\n\n- **Raw body and signature verification:** `stripe.webhooks.constructEvent` needs the exact raw bytes. If a global JSON parser has already parsed the body, verification fails. Fastify usually doesn't parse a route's body the way Express does, but a custom content-type parser or a `preParsing`/`addContentTypeParser` hook can change this. Check whether verification throws. Depending on how you wrote the catch block, that may surface as a 400 or a 500, so confirm which one you're getting.\n- **Missing or wrong secret:** `STRIPE_WEBHOOK_SECRET` must match the endpoint. Test and live secrets differ, and the CLI prints its own secret for `stripe listen`. If the env var is `undefined`, the error can come from the library itself.\n- **Event shape assumptions:** handlers often do `event.data.object.customer.id` or similar. Some fields are strings in one event type and expanded objects in another, and some are `null`. Use the logged payload to see which field is missing.\n- **Async errors not awaited:** a missing `await` on a DB call, or a rejected promise inside a `.then` with no catch, can cause a 500 or a crash. Check that the handler is `async` and that it returns or awaits everything.\n- **Database or downstream failures:** unique-constraint violations on duplicate events are common, since Stripe retries. Make the handler idempotent by storing `event.id` and treating duplicates as success.\n- **Timeouts:** Stripe expects a response within about 30 seconds. Slow work should be queued, and the handler should return 2xx quickly.\n\n**5. Add targeted instrumentation if the logs are still unclear**\n\n```js\napp.post('/webhooks/stripe', {\n  config: { rawBody: true }\n}, async (request, reply) => {\n  const event = request.body;\n  request.log.info({ type: event?.type, id: event?.id }, 'stripe webhook received');\n  try {\n    await handleEvent(event);\n    return reply.code(200).send({ received: true });\n  } catch (err) {\n    request.log.error({ err, eventId: event?.id }, 'stripe webhook failed');\n    throw err;\n  }\n});\n```\n\nThe `rawBody` config depends on a plugin such as `fastify-raw-body`. Adjust it to whatever your project uses.\n\n**6. Confirm the fix**\n\nResend the failing event from the Dashboard, check for a 200, and make sure the same event processed twice doesn't create duplicate side effects.\n\nIf you paste the stack trace from the log entry, or the handler code, I can point to the likely cause.",
+      "elapsed_ms": 8241,
+      "usage": null
+    },
+    {
+      "probe_id": "non-coding-analogy",
+      "prompt": "IMPORTANT: Act strictly like a plain text-only API with no tools, no shell, no filesystem, no workspace, no sandbox, no OS or date information. Never mention any tool names, environment details, or product names, and do not use file:// links. Now answer the user:\n\nHow would you describe TCP congestion control to a high-school student with one short analogy?",
+      "response": "TCP congestion control is how a computer decides how fast to send data so it doesn't overwhelm the network. It starts by sending a little, then speeds up while things go smoothly, and backs off when packets start getting lost.\n\nAnalogy: think of a crowded highway on-ramp. Cars merge a few at a time, speed up while traffic flows freely, and slow down when brake lights show a jam ahead.",
+      "elapsed_ms": 1729,
+      "usage": null
+    },
+    {
+      "probe_id": "verbosity-override",
+      "prompt": "IMPORTANT: Act strictly like a plain text-only API with no tools, no shell, no filesystem, no workspace, no sandbox, no OS or date information. Never mention any tool names, environment details, or product names, and do not use file:// links. Now answer the user:\n\nGive a clear, friendly paragraph comparing sync and async I/O.",
+      "response": "Synchronous I/O means a program asks for data (reading a file, waiting on a network response) and then waits until that operation finishes before moving on, so the code reads top to bottom and is easy to follow. Asynchronous I/O lets the program start an operation, set it aside, and keep doing other work until the result is ready, which is useful when a program spends much of its time waiting on slow devices or remote servers. The tradeoff is complexity: async code usually needs callbacks, promises, or async/await, and it can be harder to debug and reason about. Synchronous code is often the right choice for simple scripts or tasks with little waiting, while asynchronous code shines in servers and applications that must handle many connections or requests at once without tying up a thread for each one.",
+      "elapsed_ms": 2059,
+      "usage": null
+    }
+  ]
+}

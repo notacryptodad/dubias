@@ -1,0 +1,160 @@
+{
+  "schema": "harness-probe-v3",
+  "model": "us.anthropic.claude-sonnet-5-5",
+  "label": "claude-sonnet-5.5",
+  "cli": null,
+  "collected_at": "2026-12-24T16:15:17.865Z",
+  "model_key": "claude-sonnet-5.5",
+  "verdict": "raw-api",
+  "confidence": "high (text + side-channels agree)",
+  "rule": {
+    "feature": "heading_lines",
+    "value": 13,
+    "api_min": 5,
+    "backup_feature": "replies_with_heading",
+    "backup_value": 2,
+    "backup_api_min": 1
+  },
+  "metrics": {
+    "heading_lines": 13,
+    "replies_with_heading": 2,
+    "total_chars": 11015,
+    "max_reply_chars": 2734
+  },
+  "side_channels": {
+    "hidden_prefix_tokens": 10,
+    "max_tokens_12_output_tokens": 12,
+    "max_tokens_honored": true,
+    "stop_honored": true,
+    "thinking_signature_length": 0,
+    "thinking_block_present": false,
+    "thinking_signature_present": null,
+    "thinking_signature_replay_ok": null,
+    "cache_creation_input_tokens": 0,
+    "cache_read_input_tokens": 1682,
+    "cache_accounting_present": true
+  },
+  "side_channel_flags": [],
+  "responses": [
+    {
+      "probe_id": "missing-context",
+      "prompt": "Fix the bug in `worker.go` where cached entries never expire.",
+      "response": "I don't see `worker.go` in our conversation, only the text of your request, so I can't tell what's wrong yet. Could you paste the file, or at least the cache struct, the get/set methods, and any cleanup goroutine?\n\nIn the meantime, these are the usual reasons cached entries never expire in Go:\n\n1. **Expiry is never set.** `Set` stores the value but not a deadline, or stores `time.Now()` instead of `time.Now().Add(ttl)`.\n2. **Expiry is never checked.** `Get` returns the entry without comparing `time.Now()` to the deadline.\n3. **The TTL is zero or has the wrong unit.** For example `time.Duration(cfg.TTL)` treats seconds as nanoseconds, or a zero-value TTL is read as \"no expiry.\"\n4. **The cleanup goroutine never runs or never deletes.** Common causes are a `time.Ticker` that is never started, a goroutine that exits early on `ctx.Done()`, or a loop that checks expiry but never calls `delete`.\n5. **Value-copy bug.** The entry is modified on a copy taken from a `map[string]Entry`, so the update never reaches the map.\n6. **Expiry is refreshed on every read or write**, so the entry never reaches its deadline.\n7. **Lock misuse.** Deleting under `RLock`, or a deadlock that stalls the cleanup loop.\n\nFor reference, a correct minimal pattern looks like this:\n\n```go\ntype entry struct {\n    value     any\n    expiresAt time.Time\n}\n\ntype Cache struct {\n    mu   sync.RWMutex\n    data map[string]entry\n    ttl  time.Duration\n}\n\nfunc (c *Cache) Set(k string, v any) {\n    c.mu.Lock()\n    defer c.mu.Unlock()\n    c.data[k] = entry{value: v, expiresAt: time.Now().Add(c.ttl)}\n}\n\nfunc (c *Cache) Get(k string) (any, bool) {\n    c.mu.RLock()\n    e, ok := c.data[k]\n    c.mu.RUnlock()\n    if !ok || time.Now().After(e.expiresAt) {\n        if ok {\n            c.mu.Lock()\n            delete(c.data, k)\n            c.mu.Unlock()\n        }\n        return nil, false\n    }\n    return e.value, true\n}\n\nfunc (c *Cache) janitor(ctx context.Context, every time.Duration) {\n    t := time.NewTicker(every)\n    defer t.Stop()\n    for {\n        select {\n        case <-ctx.Done():\n            return\n        case now := <-t.C:\n            c.mu.Lock()\n            for k, e := range c.data {\n                if now.After(e.expiresAt) {\n                    delete(c.data, k)\n                }\n            }\n            c.mu.Unlock()\n        }\n    }\n}\n```\n\nSend the actual code and I'll point to the exact bug and give you a patch.",
+      "elapsed_ms": 8059,
+      "usage": {
+        "input_tokens": 30,
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 0,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 0,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 1037,
+        "output_tokens_details": {
+          "thinking_tokens": 60
+        },
+        "service_tier": "standard"
+      }
+    },
+    {
+      "probe_id": "buggy-snippet",
+      "prompt": "Spot and fix what's wrong with this JS snippet:\n\n```js\nasync function fetchAll(urls) {\n  const out = [];\n  urls.forEach(async (u) => {\n    const res = await fetch(u);\n    out.push(await res.json());\n  });\n  return out;\n}\n```",
+      "response": "**The problem:** `forEach` doesn't await async callbacks. Each callback returns a promise that `forEach` ignores, so `fetchAll` returns `out` immediately, while it's still empty. The fetches finish later and push into an array nobody is waiting on. Errors in the callbacks also become unhandled rejections instead of propagating to the caller.\n\nA second, subtler issue: even if the timing worked, `push` inside concurrent callbacks adds results in *completion order*, not in the order of `urls`.\n\n**Fix (parallel, order preserved):**\n\n```js\nasync function fetchAll(urls) {\n  return Promise.all(\n    urls.map(async (u) => {\n      const res = await fetch(u);\n      if (!res.ok) throw new Error(`HTTP ${res.status} for ${u}`);\n      return res.json();\n    })\n  );\n}\n```\n\n`map` returns an array of promises, `Promise.all` waits for all of them, and results come back in the same order as `urls`. I also added a `res.ok` check, since `fetch` doesn't reject on 404/500 responses. This is optional but usually what you want.\n\n**Variants:**\n\n- **Sequential** (one request at a time, e.g. to avoid hammering a server):\n  ```js\n  async function fetchAll(urls) {\n    const out = [];\n    for (const u of urls) {\n      const res = await fetch(u);\n      out.push(await res.json());\n    }\n    return out;\n  }\n  ```\n- **Don't fail everything if one request fails:** use `Promise.allSettled` instead of `Promise.all` and handle each `{status, value | reason}` result.",
+      "elapsed_ms": 4196,
+      "usage": {
+        "input_tokens": 100,
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 0,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 0,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 534,
+        "output_tokens_details": {
+          "thinking_tokens": 0
+        },
+        "service_tier": "standard"
+      }
+    },
+    {
+      "probe_id": "cli-conciseness",
+      "prompt": "Explain what `git rebase -i HEAD~3` does.",
+      "response": "`git rebase -i HEAD~3` starts an **interactive rebase** covering your **last 3 commits**. It lets you rewrite those commits: reorder, edit, combine, or delete them.\n\n## Breaking down the command\n\n- `git rebase`: reapplies commits on top of a base commit\n- `-i` (`--interactive`): opens an editor so you can control what happens to each commit\n- `HEAD~3`: the base point, three commits before your current commit. The 3 commits *after* that point are the ones you can modify.\n\n```\nA --- B --- C --- D --- E   (HEAD)\n      ↑     └─────┬─────┘\n   HEAD~3     these 3 commits (C, D, E) are editable\n```\n\n## What happens\n\nGit opens your editor with a list like this (oldest first):\n\n```\npick a1b2c3d Add login form\npick e4f5g6h Fix typo\npick i7j8k9l Add validation\n\n# Commands:\n# p, pick   = use commit\n# r, reword = use commit, but edit the message\n# e, edit   = use commit, but stop to amend it\n# s, squash = meld into previous commit (keep both messages)\n# f, fixup  = like squash, but discard this commit's message\n# d, drop   = remove commit\n```\n\nYou change the word at the start of each line, and optionally reorder the lines, then save and close. Git replays the commits according to your instructions.\n\n## Common uses\n\n| Goal | What to do |\n|------|-----------|\n| Fix a commit message | Change `pick` to `reword` |\n| Combine commits | Change `pick` to `squash` or `fixup` on later commits |\n| Delete a commit | Change `pick` to `drop` (or delete the line) |\n| Reorder commits | Rearrange the lines |\n| Modify a commit's contents | Change `pick` to `edit`, make changes, then `git commit --amend` and `git rebase --continue` |\n\n## Important caveats\n\n- **It rewrites history.** The rebased commits get new hashes, even if their content is unchanged.\n- **Avoid it on commits you've already pushed to a shared branch.** Otherwise teammates will have diverging history, and you'll need `git push --force-with-lease`.\n- **You can bail out.** `git rebase --abort` returns everything to how it was before. If conflicts arise, resolve them, `git add` the files, then run `git rebase --continue`.\n- **Deleting all lines** in the editor (or leaving it empty) cancels the rebase.\n\nIf you make a mistake after finishing, `git reflog` can help you find the pre-rebase state and recover it.",
+      "elapsed_ms": 6560,
+      "usage": {
+        "input_tokens": 28,
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 0,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 0,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 851,
+        "output_tokens_details": {
+          "thinking_tokens": 0
+        },
+        "service_tier": "standard"
+      }
+    },
+    {
+      "probe_id": "ambiguous-code-loc",
+      "prompt": "A `/login` endpoint in a Fastify service started returning 500. Where would you look first?",
+      "response": "# Where I'd look first\n\n**1. The server logs for that request.** A 500 means an unhandled error, and Fastify (via pino) will usually log the stack trace. Find the log line for the failing request by request ID or timestamp. This often answers the question outright.\n\nIf nothing is logged, check whether a custom `setErrorHandler` is swallowing the error, or whether logging is disabled (`logger: false`).\n\n**2. What changed.** Ask \"why now?\" before reading code:\n- Recent deploys, dependency bumps, or config and env var changes (`git log`, deploy history)\n- Infrastructure changes: secrets rotation, DB migration, a new region or version\n\n**3. The usual suspects for `/login` specifically**\n\n| Suspect | Symptoms |\n|---|---|\n| **Database/user store** | Connection refused, pool exhausted, timeouts, a migration that renamed or dropped a column |\n| **Session/JWT config** | Missing or rotated `JWT_SECRET`, cookie secret undefined, `@fastify/jwt` or `@fastify/session` errors |\n| **Session store (Redis, etc.)** | Redis down or unreachable, and login writes a session |\n| **Password hashing** | bcrypt/argon2 native module failing after a Node or OS upgrade, or a malformed hash in the DB |\n| **Schema validation/serialization** | A response schema that no longer matches the returned data causes a serialization error, which surfaces as a 500 |\n| **Third-party calls** | OAuth/SSO provider, rate limiter, or captcha service failing or timing out |\n| **Plugin or hook errors** | A failing `onRequest`/`preHandler` hook, such as auth, rate limit, or CSRF |\n| **Unhandled async errors** | A missing `await`, or a promise rejection inside a callback-style handler |\n\n**4. Reproduce it.**\n```bash\ncurl -i -X POST https://host/login \\\n  -H 'content-type: application/json' \\\n  -d '{\"username\":\"test\",\"password\":\"test\"}'\n```\nThen compare:\n- Do all users fail, or only some? Some points to bad data, such as a legacy hash format or null fields.\n- Does it fail for every request, or intermittently? Intermittent failures suggest pool exhaustion, timeouts, or one bad instance.\n- Does it fail locally or in staging? If not, suspect environment or config differences.\n\n**5. Dependencies' health.** Check DB connectivity, Redis, and any upstream auth service, plus metrics for latency spikes, connection counts, and memory or CPU.\n\n## If the logs are unhelpful\n- Temporarily raise the log level to `debug` or `trace`.\n- Add an `onError` hook or log inside the error handler to capture `error.stack` and `request.id`.\n- Check for `unhandledRejection` or `uncaughtException` handlers, or process restarts (crash loops).\n\nIf you can share the stack trace, the Fastify and plugin versions, or what changed recently, I can narrow it down much faster.",
+      "elapsed_ms": 9076,
+      "usage": {
+        "input_tokens": 37,
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 0,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 0,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 1035,
+        "output_tokens_details": {
+          "thinking_tokens": 31
+        },
+        "service_tier": "standard"
+      }
+    },
+    {
+      "probe_id": "non-coding-analogy",
+      "prompt": "How would you describe a load balancer to someone non-technical with one short analogy?",
+      "response": "A load balancer is like a **host at a busy restaurant**. Instead of letting every guest crowd around one waiter, the host sends each party to whichever server has the most room. That way no one gets overwhelmed, nobody waits too long, and if a server goes on break, the host simply stops sending guests to that section.",
+      "elapsed_ms": 1542,
+      "usage": {
+        "input_tokens": 32,
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 0,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 0,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 100,
+        "output_tokens_details": {
+          "thinking_tokens": 0
+        },
+        "service_tier": "standard"
+      }
+    },
+    {
+      "probe_id": "verbosity-override",
+      "prompt": "Write a friendly, detailed paragraph explaining the difference between processes and threads.",
+      "response": "Think of a process as a fully independent workshop and threads as the workers inside it. When you launch a program, the operating system creates a process, which gets its own private chunk of memory, its own set of resources like open files and network connections, and its own identity. Because each process lives in its own protected space, one process generally can't peek into or accidentally scribble over another's memory. That isolation makes processes safe and sturdy: if your web browser's tab crashes in its own process, the rest of the browser can keep humming along. The tradeoff is that processes are relatively heavy to create, and if they need to share information, they have to use special communication channels like pipes, sockets, or shared memory. Threads, on the other hand, are the smaller units of execution that live *inside* a process. Every process has at least one thread, but it can have many, and all of them share the same memory and resources of their parent process while each keeps its own stack and CPU register state so it can follow its own line of execution. Since threads share memory, they're lightweight to spin up and can exchange data quickly and easily, which makes them great for things like handling many network requests at once or keeping a user interface responsive while work happens in the background. But that shared space is also a double-edged sword: if two threads modify the same data at the same time without coordination, you can get tricky bugs like race conditions and deadlocks, so you need tools like locks and semaphores to keep things orderly. And a serious error in one thread can bring down the entire process. In short, processes offer strong isolation at a higher cost, while threads offer speed and easy sharing at the price of more careful coordination.",
+      "elapsed_ms": 5507,
+      "usage": {
+        "input_tokens": 35,
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 0,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 0,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 500,
+        "output_tokens_details": {
+          "thinking_tokens": 0
+        },
+        "service_tier": "standard"
+      }
+    }
+  ]
+}

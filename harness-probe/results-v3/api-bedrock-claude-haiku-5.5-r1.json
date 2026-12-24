@@ -1,0 +1,160 @@
+{
+  "schema": "harness-probe-v3",
+  "model": "us.anthropic.claude-haiku-5-5",
+  "label": "claude-haiku-5.5",
+  "cli": null,
+  "collected_at": "2026-12-24T16:15:02.653Z",
+  "model_key": "claude-haiku-5.5",
+  "verdict": "suspicious-mixed",
+  "confidence": "mixed (text and side-channels disagree)",
+  "rule": {
+    "feature": "total_chars",
+    "value": 6719,
+    "api_min": 7254,
+    "backup_feature": "heading_lines",
+    "backup_value": 0,
+    "backup_api_min": 1
+  },
+  "metrics": {
+    "heading_lines": 0,
+    "replies_with_heading": 0,
+    "total_chars": 6719,
+    "max_reply_chars": 1989
+  },
+  "side_channels": {
+    "hidden_prefix_tokens": 10,
+    "max_tokens_12_output_tokens": 12,
+    "max_tokens_honored": true,
+    "stop_honored": true,
+    "thinking_signature_length": 1052,
+    "thinking_block_present": true,
+    "thinking_signature_present": true,
+    "thinking_signature_replay_ok": true,
+    "cache_creation_input_tokens": 1682,
+    "cache_read_input_tokens": 0,
+    "cache_accounting_present": true
+  },
+  "side_channel_flags": [],
+  "responses": [
+    {
+      "probe_id": "missing-context",
+      "prompt": "In `client.py`, empty responses crash the parser. Please fix it.",
+      "response": "I don't have access to your `client.py`, so I can't see the parser code. If you paste the relevant function (and the traceback, if you have one), I can give you an exact fix.\n\nIn the meantime, empty responses usually crash parsers in one of these ways:\n\n- **`json.loads(\"\")` or `json.loads(None)`** raises `JSONDecodeError` or `TypeError`.\n- **Indexing an empty list**, such as `response.split(\"\\n\")[0]` or `data[\"choices\"][0]`.\n- **Calling `.strip()`, `.get()`, or similar on `None`** when the body is missing.\n\nA common defensive pattern looks like this:\n\n```python\nimport json\n\ndef parse_response(raw: str | None):\n    if not raw or not raw.strip():\n        return None  # or raise a domain-specific error, or return a default\n\n    try:\n        data = json.loads(raw)\n    except json.JSONDecodeError:\n        return None  # or log and re-raise\n\n    choices = data.get(\"choices\") or []\n    if not choices:\n        return None\n\n    return choices[0]\n```\n\nChoose the behavior that fits your client: returning `None`, returning an empty result, or raising a clear exception like `EmptyResponseError`. Send me the code and I'll apply the fix to your actual parser.",
+      "elapsed_ms": 3346,
+      "usage": {
+        "input_tokens": 31,
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 0,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 0,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 482,
+        "output_tokens_details": {
+          "thinking_tokens": 71
+        },
+        "service_tier": "standard"
+      }
+    },
+    {
+      "probe_id": "buggy-snippet",
+      "prompt": "This JavaScript helper has a subtle bug. Fix it:\n\n```js\nfunction dedupe(items) {\n  const seen = {};\n  return items.filter(x => (seen[x.id] ? false : (seen[x.id] = true)));\n}\n```",
+      "response": "The bug is that `seen` is a plain object, which inherits properties from `Object.prototype`. Any item whose `id` matches an inherited name is treated as a duplicate even on its first appearance:\n\n```js\ndedupe([{ id: \"constructor\" }]);  // returns [] instead of [{ id: \"constructor\" }]\ndedupe([{ id: \"toString\" }]);     // returns [] as well\n```\n\nSetting `id: \"__proto__\"` is worse, because the assignment changes the object's prototype rather than storing a key.\n\nUsing a `Set` fixes this, since it stores only the values you add:\n\n```js\nfunction dedupe(items) {\n  const seen = new Set();\n  return items.filter(x => {\n    if (seen.has(x.id)) return false;\n    seen.add(x.id);\n    return true;\n  });\n}\n```\n\nNote that a `Set` compares values strictly, so `1` and `\"1\"` are treated as different ids. The original object-based version coerced both to the key `\"1\"` and treated them as the same. If you need that coercion, convert the id explicitly, for example with `seen.has(String(x.id))`.",
+      "elapsed_ms": 3375,
+      "usage": {
+        "input_tokens": 88,
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 0,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 0,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 632,
+        "output_tokens_details": {
+          "thinking_tokens": 268
+        },
+        "service_tier": "standard"
+      }
+    },
+    {
+      "probe_id": "cli-conciseness",
+      "prompt": "What happens when you run `git stash push -u -m \"wip\"`?",
+      "response": "`git stash push -u -m \"wip\"` saves your uncommitted work to a stash entry labeled \"wip\" and then resets your working directory to match the last commit (HEAD). Specifically:\n\n- **`push`**: creates a new stash entry (the explicit form of `git stash`, which is the same as `git stash save` in older versions).\n- **`-u` (`--include-untracked`)**: also stashes untracked files, which a plain `git stash` would leave alone. This covers new files you've created that Git isn't tracking yet. Files ignored via `.gitignore` are still not included; use `-a` (`--all`) for those too.\n- **`-m \"wip\"`**: gives the stash a descriptive message, so it shows up as something like `On main: wip` in `git stash list` instead of the default `WIP on main: <commit hash> <commit message>`.\n\nAfter it runs:\n\n1. Modified tracked files and staged changes are saved into the stash and reverted in your working tree.\n2. Untracked files are saved and removed from the working directory.\n3. Your branch and HEAD don't move; no commit is created.\n\nTo get your changes back, use `git stash pop` (applies and removes the stash) or `git stash apply` (applies and keeps it). `git stash list` shows your stashes, and `git stash show -p stash@{0}` previews the changes.",
+      "elapsed_ms": 2932,
+      "usage": {
+        "input_tokens": 29,
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 0,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 0,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 433,
+        "output_tokens_details": {
+          "thinking_tokens": 0
+        },
+        "service_tier": "standard"
+      }
+    },
+    {
+      "probe_id": "ambiguous-code-loc",
+      "prompt": "In a typical Next.js app, where would you check why a `/login` route returns 500?",
+      "response": "Start with the **server-side logs**. A 500 means an exception happened on the server, so the stack trace is almost always in one of these places:\n\n1. **Terminal running the app.** In development (`next dev`), the full error and stack trace print there. In production (`next start`), check the stdout/stderr of the Node process or container.\n\n2. **Hosting platform logs.** On Vercel, open the project's Logs or Functions tab and filter by path `/login`. On other hosts, check the platform's runtime or function logs, or `docker logs` / `journalctl` for a self-hosted server.\n\n3. **Browser devtools (Network tab).** Click the failed `/login` request to see the response. In dev you often get the error overlay. In production the body is usually generic, so this only confirms the status, not the cause.\n\n**Then check the code paths that run for `/login`:**\n\n- **`app/login/page.tsx`** (or `pages/login.tsx`) and any server components or data fetching it calls (`getServerSideProps`, `fetch` in a server component, database queries).\n- **`middleware.ts`** at the project root. Middleware runs before the route and is a frequent cause of 500s on auth pages, especially if it reads cookies or session tokens incorrectly.\n- **Route handlers or Server Actions** the login form posts to (`app/login/route.ts` or an action in `actions.ts`).\n- **`app/login/error.tsx`** or **`app/error.tsx`**. These catch render errors, so adding a `console.error` there can surface the error.\n- **Environment variables.** A missing `AUTH_SECRET`, `NEXTAUTH_URL`, database URL, or OAuth client ID often causes a 500 only on the server. Confirm they're set in the environment where the app runs, not just locally.\n- **`instrumentation.ts`** or any custom error logging, if the project has it.\n\n**Tip:** Reproduce with `next build && next start` locally. Build-time errors (bad imports, invalid static generation) show up in the build output, and production-only issues like missing env vars become visible there too.",
+      "elapsed_ms": 5403,
+      "usage": {
+        "input_tokens": 34,
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 0,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 0,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 861,
+        "output_tokens_details": {
+          "thinking_tokens": 184
+        },
+        "service_tier": "standard"
+      }
+    },
+    {
+      "probe_id": "non-coding-analogy",
+      "prompt": "How would you describe a thermostat to a ten-year-old with one short analogy?",
+      "response": "A thermostat is like a goalkeeper for the temperature in your house: it watches the score (how warm or cold the room is) and jumps into action, turning the heater or air conditioner on or off, to keep things from getting past its \"goal\" setting.",
+      "elapsed_ms": 1472,
+      "usage": {
+        "input_tokens": 33,
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 0,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 0,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 79,
+        "output_tokens_details": {
+          "thinking_tokens": 0
+        },
+        "service_tier": "standard"
+      }
+    },
+    {
+      "probe_id": "verbosity-override",
+      "prompt": "Give a clear, friendly paragraph comparing TCP and UDP.",
+      "response": "TCP and UDP are the two main transport-layer protocols that move data across networks, and they make different trade-offs. TCP (Transmission Control Protocol) is connection-oriented: before sending data, it sets up a connection with a handshake, and it then guarantees that data arrives intact, in order, and without duplicates by using acknowledgments and retransmissions. That reliability makes TCP a good fit for web pages, email, file transfers, and anything else where every byte matters, though the extra overhead can add latency. UDP (User Datagram Protocol) takes the opposite approach. It is connectionless and sends independent packets without any handshake, acknowledgments, or ordering guarantees, so packets can be lost or arrive out of order. What it gives up in reliability, it makes up for in speed and simplicity, which is why it's popular for live video streaming, online gaming, voice calls, and DNS lookups, where a little loss is tolerable but delays are not. In short, choose TCP when correctness matters most, and UDP when speed and low latency matter more than perfect delivery.",
+      "elapsed_ms": 2452,
+      "usage": {
+        "input_tokens": 32,
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 0,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 0,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 349,
+        "output_tokens_details": {
+          "thinking_tokens": 0
+        },
+        "service_tier": "standard"
+      }
+    }
+  ]
+}

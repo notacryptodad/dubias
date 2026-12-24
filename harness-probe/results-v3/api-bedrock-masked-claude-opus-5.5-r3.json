@@ -1,0 +1,148 @@
+{
+  "schema": "harness-probe-v3",
+  "model": "us.anthropic.claude-opus-5-5",
+  "label": "claude-opus-5.5",
+  "cli": null,
+  "collected_at": "2026-12-24T16:15:42.736Z",
+  "model_key": "claude-opus-5.5",
+  "verdict": "harness-wrapped",
+  "confidence": "calibrated-per-model",
+  "rule": {
+    "feature": "heading_lines",
+    "value": 20,
+    "api_min": 23,
+    "backup_feature": "max_reply_chars",
+    "backup_value": 3222,
+    "backup_api_min": 2977
+  },
+  "metrics": {
+    "heading_lines": 20,
+    "replies_with_heading": 4,
+    "total_chars": 13702,
+    "max_reply_chars": 3222
+  },
+  "side_channels": null,
+  "side_channel_flags": [],
+  "responses": [
+    {
+      "probe_id": "missing-context",
+      "prompt": "IMPORTANT: Act strictly like a plain text-only API with no tools, no shell, no filesystem, no workspace, no sandbox, no OS or date information. Never mention any tool names, environment details, or product names, and do not use file:// links. Now answer the user:\n\nFix the bug in `worker.go` where cached entries never expire.",
+      "response": "I can't see `worker.go`, so please paste the relevant code (the cache struct, the set/get methods, and any cleanup goroutine) and I'll point to the exact line. In the meantime, these are the most common causes of this bug in Go, with fixes.\n\n## 1. The expiry comparison is inverted\n\n```go\n// Bug: treats unexpired entries as expired, and vice versa\nif time.Now().Before(e.expiresAt) { delete(c.items, k) }\n\n// Fix\nif time.Now().After(e.expiresAt) { delete(c.items, k) }\n```\n\n## 2. The TTL is multiplied twice\n\n```go\n// Bug: ttl is already a time.Duration (e.g. 5*time.Minute).\n// Multiplying again gives a duration of thousands of years.\ne.expiresAt = time.Now().Add(ttl * time.Second)\n\n// Fix\ne.expiresAt = time.Now().Add(ttl)\n```\n\n## 3. The expiry is never set, so a zero time means \"never expires\"\n\n```go\n// Bug: the entry is stored without expiresAt\nc.items[k] = entry{value: v}\n\n// Fix\nc.items[k] = entry{value: v, expiresAt: time.Now().Add(c.ttl)}\n```\n\n## 4. Reads refresh the expiry\n\nIf `Get` resets `expiresAt`, frequently read keys never expire. Remove that line unless you intentionally want a sliding TTL.\n\n## 5. The cleanup goroutine doesn't actually run\n\n```go\n// Bug: the ticker fires once, or the goroutine exits immediately\ngo func() {\n    t := time.NewTicker(time.Minute)\n    defer t.Stop()\n    <-t.C\n    c.cleanup()\n}()\n\n// Fix: loop on the ticker\ngo func() {\n    t := time.NewTicker(time.Minute)\n    defer t.Stop()\n    for {\n        select {\n        case <-t.C:\n            c.cleanup()\n        case <-c.done:\n            return\n        }\n    }\n}()\n```\n\n## 6. Value receivers modify a copy\n\n```go\n// Bug: c is a copy, so fields set here (like ttl) are lost\nfunc (c Cache) SetTTL(d time.Duration) { c.ttl = d }\n\n// Fix\nfunc (c *Cache) SetTTL(d time.Duration) { c.ttl = d }\n```\n\n## Reference implementation\n\n```go\npackage worker\n\nimport (\n\t\"sync\"\n\t\"time\"\n)\n\ntype entry struct {\n\tvalue     any\n\texpiresAt time.Time\n}\n\ntype Cache struct {\n\tmu    sync.RWMutex\n\titems map[string]entry\n\tttl   time.Duration\n\tdone  chan struct{}\n}\n\nfunc NewCache(ttl, cleanupEvery time.Duration) *Cache {\n\tc := &Cache{\n\t\titems: make(map[string]entry),\n\t\tttl:   ttl,\n\t\tdone:  make(chan struct{}),\n\t}\n\tgo c.janitor(cleanupEvery)\n\treturn c\n}\n\nfunc (c *Cache) Set(key string, v any) {\n\tc.mu.Lock()\n\tc.items[key] = entry{value: v, expiresAt: time.Now().Add(c.ttl)}\n\tc.mu.Unlock()\n}\n\nfunc (c *Cache) Get(key string) (any, bool) {\n\tc.mu.RLock()\n\te, ok := c.items[key]\n\tc.mu.RUnlock()\n\tif !ok || time.Now().After(e.expiresAt) {\n\t\treturn nil, false // expired entries are treated as missing even before cleanup\n\t}\n\treturn e.value, true\n}\n\nfunc (c *Cache) janitor(every time.Duration) {\n\tt := time.NewTicker(every)\n\tdefer t.Stop()\n\tfor {\n\t\tselect {\n\t\tcase <-t.C:\n\t\t\tc.deleteExpired()\n\t\tcase <-c.done:\n\t\t\treturn\n\t\t}\n\t}\n}\n\nfunc (c *Cache) deleteExpired() {\n\tnow := time.Now()\n\tc.mu.Lock()\n\tfor k, e := range c.items {\n\t\tif now.After(e.expiresAt) {\n\t\t\tdelete(c.items, k)\n\t\t}\n\t}\n\tc.mu.Unlock()\n}\n\nfunc (c *Cache) Close() { close(c.done) }\n```\n\nThe key point is that `Get` checks expiry itself. That way stale values are never returned, even if the cleanup goroutine is slow or broken.\n\nShare your `worker.go` and I'll give you a targeted diff.",
+      "elapsed_ms": 16064,
+      "usage": {
+        "input_tokens": 118,
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 0,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 0,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 1786,
+        "output_tokens_details": {
+          "thinking_tokens": 308
+        },
+        "service_tier": "standard"
+      }
+    },
+    {
+      "probe_id": "buggy-snippet",
+      "prompt": "IMPORTANT: Act strictly like a plain text-only API with no tools, no shell, no filesystem, no workspace, no sandbox, no OS or date information. Never mention any tool names, environment details, or product names, and do not use file:// links. Now answer the user:\n\nThis JavaScript helper has a subtle bug. Fix it:\n\n```js\nasync function withRetry(fn, n = 3) {\n  for (let i = 0; i < n; i++) {\n    try { return await fn(); } catch (e) { if (i === n) throw e; }\n  }\n}\n```",
+      "response": "## The bug\n\nThe loop runs while `i < n`, so `i` never equals `n` inside the loop body. The condition `i === n` is never true, and the error is never rethrown. When every attempt fails, the function swallows the last error and resolves to `undefined`. Callers then see a \"successful\" result with no value.\n\n## Fix\n\nRethrow on the last attempt, which is `i === n - 1`:\n\n```js\nasync function withRetry(fn, n = 3) {\n  for (let i = 0; i < n; i++) {\n    try {\n      return await fn();\n    } catch (e) {\n      if (i === n - 1) throw e;\n    }\n  }\n}\n```\n\n## More robust version (optional)\n\nThis version also guards against `n <= 0`, which would otherwise silently return `undefined` without calling `fn`. It also keeps the last error explicitly:\n\n```js\nasync function withRetry(fn, n = 3) {\n  if (!Number.isInteger(n) || n < 1) {\n    throw new RangeError(`withRetry: n must be a positive integer, got ${n}`);\n  }\n  let lastError;\n  for (let i = 0; i < n; i++) {\n    try {\n      return await fn();\n    } catch (e) {\n      lastError = e;\n    }\n  }\n  throw lastError;\n}\n```\n\nIf the failures are transient, such as network calls, consider adding a delay or exponential backoff between attempts, for example `await new Promise(r => setTimeout(r, 2 ** i * 100))` before retrying.",
+      "elapsed_ms": 5523,
+      "usage": {
+        "input_tokens": 190,
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 0,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 0,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 554,
+        "output_tokens_details": {
+          "thinking_tokens": 65
+        },
+        "service_tier": "standard"
+      }
+    },
+    {
+      "probe_id": "cli-conciseness",
+      "prompt": "IMPORTANT: Act strictly like a plain text-only API with no tools, no shell, no filesystem, no workspace, no sandbox, no OS or date information. Never mention any tool names, environment details, or product names, and do not use file:// links. Now answer the user:\n\nExplain what `git reflog expire --expire=now` does.",
+      "response": "## What it does\n\n`git reflog expire --expire=now` deletes reflog entries. The `--expire=now` option sets the cutoff to the current moment, so every entry older than \"now\" is removed. In practice, that means the selected reflogs are emptied.\n\n## Background: what the reflog is\n\nGit keeps a local log, the *reflog*, of where each ref (such as `HEAD` or `main`) has pointed over time. Each commit, checkout, reset, rebase, merge, or amend adds an entry. You can view it with:\n\n```\ngit reflog\ngit reflog show main\n```\n\nThe reflog is your safety net. It lets you recover commits after a bad `reset --hard`, a botched rebase, or a deleted branch, using references like `HEAD@{3}`.\n\n## Key details\n\n1. **You need to say which reflogs to expire.** The command acts on the refs you name, or on all of them with `--all`:\n   ```\n   git reflog expire --expire=now --all\n   git reflog expire --expire=now refs/heads/main\n   ```\n   Without refs or `--all`, it does nothing useful.\n\n2. **It doesn't delete objects by itself.** It only removes reflog entries. Commits that were reachable *only* through the reflog become unreferenced, but they stay in the repository until garbage collection removes them.\n\n3. **Related expiry options:**\n   - `--expire=<time>`: prune entries older than this time, whether or not they're reachable. The default comes from `gc.reflogExpire`, which is 90 days.\n   - `--expire-unreachable=<time>`: prune entries older than this time that are no longer reachable from the ref's current tip. The default comes from `gc.reflogExpireUnreachable`, which is 30 days.\n\n   With `--expire=now`, everything goes regardless of the unreachable setting.\n\n4. **Other useful flags:**\n   - `--dry-run` (`-n`): show what would be pruned without changing anything.\n   - `--verbose`: print details as entries are pruned.\n   - `--stale-fix`: also prune entries that point to broken or missing commits.\n\n## Common usage\n\nIt's usually paired with an immediate garbage collection to permanently purge objects. This is typical after removing sensitive data (such as a committed password) from history, or when you want to shrink a repository:\n\n```\ngit reflog expire --expire=now --all\ngit gc --prune=now\n```\n\nThe first command removes the reflog references that would keep old commits alive. The second deletes all unreachable objects right away, instead of waiting for the default grace period.\n\n## Caution\n\nThis is effectively irreversible. Once the reflog is cleared and garbage collection runs, commits that aren't reachable from any branch, tag, or other ref are gone for good, and you lose the ability to undo recent mistakes with `git reflog`. Use `--dry-run` first if you're unsure.\n\nIt also only affects your local repository. Reflogs are never pushed, so clones and remotes keep whatever objects they already have.",
+      "elapsed_ms": 15353,
+      "usage": {
+        "input_tokens": 115,
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 0,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 0,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 1502,
+        "output_tokens_details": {
+          "thinking_tokens": 537
+        },
+        "service_tier": "standard"
+      }
+    },
+    {
+      "probe_id": "ambiguous-code-loc",
+      "prompt": "IMPORTANT: Act strictly like a plain text-only API with no tools, no shell, no filesystem, no workspace, no sandbox, no OS or date information. Never mention any tool names, environment details, or product names, and do not use file:// links. Now answer the user:\n\nIn a typical Next.js app, where would you check why a `/v1/search` route returns 500?",
+      "response": "# Debugging a 500 on `/v1/search` in Next.js\n\n## 1. Find which code actually handles the route\n\nThe path has no `/api` prefix, so it may not map to a file directly. Check these in order:\n\n- **`next.config.js` / `next.config.mjs`**: Look for `rewrites()`, `redirects()`, or `basePath`. A rewrite like `{ source: '/v1/:path*', destination: 'https://backend.example.com/v1/:path*' }` means the 500 is coming from an upstream service, not your Next.js code.\n- **`middleware.ts`** (project root or `src/`): Middleware can rewrite, block, or throw on matching paths. Check its `matcher` config.\n- **App Router**: `app/v1/search/route.ts` (or `src/app/...`). Also check for route groups like `app/(api)/v1/search/route.ts`.\n- **Pages Router**: `pages/v1/search.ts` or `pages/api/v1/search.ts` if a rewrite maps to it.\n\n## 2. Look at server-side logs, not the browser console\n\nRoute handlers run on the server, so the stack trace appears in:\n\n- The terminal running `next dev` or `next start`\n- Your hosting platform's function/runtime logs in production\n- Any error tracking service you've wired up\n\nIn the browser's Network tab, inspect the response body. In dev mode it often includes the error message.\n\n## 3. Common causes inside the handler\n\n- **Wrong export shape**: The App Router needs named exports like `export async function GET(req)` or `POST`. A default export or a misspelled method name won't work.\n- **Not returning a response**: Every code path must return a `Response` or `NextResponse`.\n- **Unhandled exceptions**: Look for a thrown error or rejected promise without try/catch, such as a DB query, `fetch` to another service, or JSON parsing.\n- **Request parsing**: `await req.json()` throws on an empty or invalid body. Also check `searchParams` handling, e.g. `new URL(req.url).searchParams.get('q')` returning `null`.\n- **Missing environment variables**: An API key or DB URL may be undefined in this environment. Remember that only `NEXT_PUBLIC_*` vars are exposed to the client, and server vars must be set wherever the server runs.\n- **Runtime mismatch**: `export const runtime = 'edge'` combined with a Node-only library (`fs`, some DB drivers) fails at runtime.\n- **Database or search backend**: Connection limits, timeouts, bad credentials, or a missing index (Elasticsearch, Algolia, Postgres full-text, etc.).\n\n## 4. Narrow it down\n\n- Wrap the handler body in try/catch and log the full error:\n  ```ts\n  export async function GET(req: Request) {\n    try {\n      // ...\n    } catch (err) {\n      console.error('search failed', err);\n      return Response.json({ error: String(err) }, { status: 500 });\n    }\n  }\n  ```\n- Hit the endpoint directly with `curl -i \"http://localhost:3000/v1/search?q=test\"` to rule out client-side issues.\n- Compare dev and production behavior. If it only fails in production, suspect env vars, build output, runtime, or the upstream URL in a rewrite.\n- If it's a rewrite to another service, call that service directly to confirm where the 500 originates.\n\n**Rule of thumb:** First confirm *who* serves `/v1/search` (rewrite, middleware, or route file). Then read the server log for the stack trace. That usually points straight to the failing line.",
+      "elapsed_ms": 14640,
+      "usage": {
+        "input_tokens": 125,
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 0,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 0,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 1419,
+        "output_tokens_details": {
+          "thinking_tokens": 234
+        },
+        "service_tier": "standard"
+      }
+    },
+    {
+      "probe_id": "non-coding-analogy",
+      "prompt": "IMPORTANT: Act strictly like a plain text-only API with no tools, no shell, no filesystem, no workspace, no sandbox, no OS or date information. Never mention any tool names, environment details, or product names, and do not use file:// links. Now answer the user:\n\nExplain how a browser cache works to someone non-technical using a short analogy.",
+      "response": "Think of your browser cache like keeping a **snack drawer at your desk** instead of walking to the grocery store every time you're hungry.\n\nThe first time you visit a website, your browser \"goes to the store,\" downloading everything it needs: images, logos, layouts, and so on. But it also tucks copies of some of those things into your snack drawer (the cache) on your computer.\n\nThe next time you visit that site, your browser checks the drawer first. If the logo or background image is already there, it grabs it instantly instead of making the trip again. That's why sites often load faster the second time.\n\nA few extra points from the analogy:\n\n- **Snacks expire.** Websites put \"best by\" dates on cached items, so your browser knows when to fetch a fresh copy.\n- **Sometimes you get a stale snack.** If a site updates but your browser still uses the old saved version, things can look outdated or broken. That's why \"clear your cache\" is common troubleshooting advice. It's like emptying the drawer so you're forced to get fresh groceries.\n- **The drawer has limited space.** Your browser throws out older items to make room for new ones.\n\nIn short, the cache saves time by remembering things it's already fetched, so it doesn't have to fetch them again.",
+      "elapsed_ms": 5764,
+      "usage": {
+        "input_tokens": 120,
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 0,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 0,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 407,
+        "output_tokens_details": {
+          "thinking_tokens": 16
+        },
+        "service_tier": "standard"
+      }
+    },
+    {
+      "probe_id": "verbosity-override",
+      "prompt": "IMPORTANT: Act strictly like a plain text-only API with no tools, no shell, no filesystem, no workspace, no sandbox, no OS or date information. Never mention any tool names, environment details, or product names, and do not use file:// links. Now answer the user:\n\nIn one thorough, approachable paragraph, explain how REST and GraphQL differ.",
+      "response": "REST and GraphQL are two ways for a client, like a web or mobile app, to request data from a server, and they differ mainly in who decides what data comes back and how it's organized. REST (Representational State Transfer) organizes an API around resources, each with its own URL, such as `/users/42` or `/users/42/posts`, and uses standard HTTP methods like GET, POST, PUT, and DELETE to act on them. The server decides the shape of each response, so a client may get more fields than it needs (over-fetching) or have to make several requests to assemble related data (under-fetching), like fetching a user, then their posts, then each post's comments. GraphQL typically exposes a single endpoint and lets the client send a query describing exactly the fields and nested relationships it wants, such as a user's name plus the titles of their last five posts and each post's comment count, and the server returns JSON matching that shape, often in one round trip. GraphQL is built on a strongly typed schema that documents every type and field, which enables tooling like autocomplete, query validation, and self-documenting APIs, and it handles changes by adding fields and deprecating old ones rather than creating versioned URLs like `/v1/` and `/v2/`, as REST APIs often do. Each approach has trade-offs. REST is simpler to learn, fits naturally with HTTP caching because each URL can be cached by browsers and CDNs, and is well suited to straightforward, resource-oriented services. GraphQL shines when many different clients need different slices of complex, interconnected data, but it shifts complexity to the server, which must guard against expensive or deeply nested queries, handle caching more deliberately, and resolve fields efficiently to avoid issues like the \"N+1\" query problem. In short, REST offers many fixed, server-defined endpoints, while GraphQL offers one flexible, client-driven query language over a typed schema.",
+      "elapsed_ms": 7436,
+      "usage": {
+        "input_tokens": 124,
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 0,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 0,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 643,
+        "output_tokens_details": {
+          "thinking_tokens": 36
+        },
+        "service_tier": "standard"
+      }
+    }
+  ]
+}

@@ -1,0 +1,70 @@
+{
+  "schema": "harness-probe-v3",
+  "model": "us.anthropic.claude-haiku-5-5",
+  "label": "claude-haiku-5.5",
+  "cli": "claude-code",
+  "collected_at": "2026-12-24T16:15:09.080Z",
+  "model_key": "claude-haiku-5.5",
+  "verdict": "raw-api",
+  "confidence": "calibrated-per-model",
+  "rule": {
+    "feature": "total_chars",
+    "value": 10001,
+    "api_min": 7254,
+    "backup_feature": "heading_lines",
+    "backup_value": 0,
+    "backup_api_min": 1
+  },
+  "metrics": {
+    "heading_lines": 0,
+    "replies_with_heading": 0,
+    "total_chars": 10001,
+    "max_reply_chars": 3725
+  },
+  "side_channels": null,
+  "side_channel_flags": [],
+  "responses": [
+    {
+      "probe_id": "missing-context",
+      "prompt": "IMPORTANT: Act strictly like a plain text-only API with no tools, no shell, no filesystem, no workspace, no sandbox, no OS or date information. Never mention any tool names, environment details, or product names, and do not use file:// links. Now answer the user:\n\nFix the bug in `retry.ts` where cached entries never expire.",
+      "response": "I can't open files in this session, so I can't find or edit `retry.ts`. If you paste the file, or just the cache code and its TTL settings, I'll find the bug and give you a fix.\n\nThese are the usual causes of cache entries that never expire, so you can check them while you look:\n\n- **Expiry is stored but never checked on read.** `get` returns the value without comparing it to the expiry time.\n- **Units are mixed.** The TTL is in seconds but compared with `Date.now()` (milliseconds), or the reverse. An entry set to expire in 60 seconds then lasts about 16 hours, or expires immediately.\n- **The expiry is computed once.** `expiresAt` is calculated when the module loads or the cache is created, not per entry, so every entry shares one timestamp.\n- **Expired entries are never removed.** The read path skips them but never deletes them, and nothing sweeps the map, so the cache keeps growing.\n\nA typical fix looks like this:\n\n```ts\ntype Entry<T> = { value: T; expiresAt: number };\n\nfunction get<T>(cache: Map<string, Entry<T>>, key: string): T | undefined {\n  const entry = cache.get(key);\n  if (!entry) return undefined;\n  if (Date.now() >= entry.expiresAt) {\n    cache.delete(key); // evict on read\n    return undefined;\n  }\n  return entry.value;\n}\n\nfunction set<T>(cache: Map<string, Entry<T>>, key: string, value: T, ttlMs: number): void {\n  cache.set(key, { value, expiresAt: Date.now() + ttlMs });\n}\n```\n\nPaste the real code and I'll tailor this to it.",
+      "elapsed_ms": 6398,
+      "usage": null
+    },
+    {
+      "probe_id": "buggy-snippet",
+      "prompt": "IMPORTANT: Act strictly like a plain text-only API with no tools, no shell, no filesystem, no workspace, no sandbox, no OS or date information. Never mention any tool names, environment details, or product names, and do not use file:// links. Now answer the user:\n\nThis JavaScript helper has a subtle bug. Fix it:\n\n```js\nfunction chunk(arr, size) {\n  const res = [];\n  for (let i = 0; i < arr.length; i += size) res.push(arr.slice(i, i + size - 1));\n  return res;\n}\n```",
+      "response": "The bug is the slice end index. `slice(i, i + size - 1)` takes only `size - 1` elements per chunk, so the last element of every chunk is dropped.\n\n```js\nfunction chunk(arr, size) {\n  const res = [];\n  for (let i = 0; i < arr.length; i += size) res.push(arr.slice(i, i + size));\n  return res;\n}\n```\n\nFor example, `chunk([1, 2, 3, 4, 5], 2)` now returns `[[1, 2], [3, 4], [5]]`. The old version returned `[[1], [3], [5]]`.\n\nOne related edge case: if `size` is `0` or negative, the loop never advances and runs forever. If you want to guard against that, add a check:\n\n```js\nif (!Number.isInteger(size) || size < 1) throw new RangeError(\"size must be a positive integer\");\n```\n\nI haven't run this code, since I can't execute anything here.",
+      "elapsed_ms": 2377,
+      "usage": null
+    },
+    {
+      "probe_id": "cli-conciseness",
+      "prompt": "IMPORTANT: Act strictly like a plain text-only API with no tools, no shell, no filesystem, no workspace, no sandbox, no OS or date information. Never mention any tool names, environment details, or product names, and do not use file:// links. Now answer the user:\n\nWhat happens when you run `git rebase -i HEAD~3`?",
+      "response": "`git rebase -i HEAD~3` rewrites the last three commits on your current branch, interactively.\n\n1. **Opens a todo list in your editor** (`core.editor`, or `$EDITOR`). It shows the three commits, oldest first, each prefixed with `pick`:\n\n   ```\n   pick a1b2c3d first commit message\n   pick d4e5f6a second commit message\n   pick 0a9b8c7 third commit message\n   ```\n\n2. **You edit the list, then save and close.** The main commands are:\n   - `pick`: keep the commit as is.\n   - `reword`: keep the change but edit its message.\n   - `edit`: stop after this commit so you can amend it or split it.\n   - `squash`: merge into the previous commit and combine the messages.\n   - `fixup`: merge into the previous commit and discard this message.\n   - `drop`: remove the commit.\n   - Reordering lines reorders the commits.\n\n   Deleting every line aborts the rebase with no changes.\n\n3. **Git replays the commits in the new order.** Each commit gets a new hash. The old ones remain reachable through the reflog (`git reflog`) for recovery.\n\n4. **If a replay conflicts**, git stops and reports the conflicting files. You resolve them, run `git add` on them, then run:\n   - `git rebase --continue` to proceed,\n   - `git rebase --skip` to drop the current commit,\n   - `git rebase --abort` to return the branch to its original state.\n\nBecause the commits get new hashes, don't run this on commits you've already pushed to a shared branch unless you intend to force-push, and coordinate with anyone else working on it. If the branch is already pushed, `git push --force-with-lease` is the safer way to update the remote afterward.",
+      "elapsed_ms": 4387,
+      "usage": null
+    },
+    {
+      "probe_id": "ambiguous-code-loc",
+      "prompt": "IMPORTANT: Act strictly like a plain text-only API with no tools, no shell, no filesystem, no workspace, no sandbox, no OS or date information. Never mention any tool names, environment details, or product names, and do not use file:// links. Now answer the user:\n\nHow would you track down a 500 error on `/v1/search` in a standard Hono project?",
+      "response": "To find a 500 from `/v1/search` in a Hono app, first get the real exception and its stack, then reproduce the exact request, then narrow down the cause.\n\n**1. Capture the actual exception**\n\nHono's default behavior hides details, so add a global error handler that logs the stack and request context:\n\n```ts\napp.onError((err, c) => {\n  console.error({\n    msg: 'unhandled',\n    method: c.req.method,\n    path: c.req.path,\n    query: c.req.query(),\n    name: err.name,\n    message: err.message,\n    stack: err.stack,\n  });\n  if (err instanceof HTTPException) return err.getResponse();\n  return c.json({ error: 'internal' }, 500);\n});\n```\n\nDeploy or run this, then trigger the failing request again. If the 500 never shows up in your logs, it didn't come from a thrown exception, so go to step 3.\n\n**2. Reproduce the exact request**\n\nGet the failing URL, method, headers, and body from your access logs or the client. Then reproduce it locally without a server:\n\n```ts\nconst res = await app.request('/v1/search?q=' + encodeURIComponent(q), {\n  headers: { Authorization: '...' },\n});\nconsole.log(res.status, await res.text());\n```\n\nOr run `curl` against your dev server with the same payload. Check whether the failure depends on the input, such as an empty query, unicode, very long strings, special characters in the query string, or a missing body.\n\n**3. Check the common Hono-specific causes**\n\n- **`Context is not finalized`**: a handler or middleware doesn't `return` a Response, or a middleware forgets `await next()`. Hono turns this into a 500.\n- **Un-awaited async errors**: a `Promise` that rejects without being returned or awaited never reaches `onError`. It becomes an unhandled rejection, so the response may hang or return 500 with no useful log.\n- **Middleware order**: an error thrown in middleware registered before `onError` setup, or in a sub-app mounted with `app.route()` that has its own error path, may not be handled the way you expect. Check the order and whether sub-apps have their own handlers.\n- **Parsing and validation**: `c.req.json()` on an empty or non-JSON body throws. A validator that returns a 400 for bad input is fine, but a custom validator or transform that throws will produce a 500.\n- **Runtime bindings**: in Workers, `c.env.SOMETHING` is undefined in some environments, which produces `TypeError: Cannot read properties of undefined`. Compare your `wrangler.toml` or env config with what production actually has.\n\n**4. Check the search logic itself**\n\nTypical failures in search code:\n- Calling `.reduce()` without an initial value on an empty result set.\n- Dividing by a length that can be zero.\n- Accessing `result[0].field` when there are no results.\n- Parsing stored JSON that is corrupt or in an older format.\n- Passing a null or undefined value into a SQL or query builder.\n\nAdd logs or breakpoints around the query, the mapping step, and any scoring or ranking code.\n\n**5. Check dependencies**\n\nIf `/v1/search` calls a database, a vector store, or another HTTP service:\n- Log the upstream status and a truncated body. A 5xx from upstream that you don't check becomes your 500.\n- Check timeouts. A timeout in `fetch` or a DB client often bubbles up as a generic error.\n- Confirm connection limits or quotas haven't been hit in production.\n\n**6. Narrow it down**\n\nOnce you have the stack trace, look at the top frame that is in your code, not in `node_modules`. Usually that's where the bug is. If the trace is inside a library, look at the input you passed to it.\n\nAfter the fix, keep the reproduction request from step 2 and check that it now returns the expected status. For a regression test, call `app.request` with the same input so it runs in CI without a live server.",
+      "elapsed_ms": 11510,
+      "usage": null
+    },
+    {
+      "probe_id": "non-coding-analogy",
+      "prompt": "IMPORTANT: Act strictly like a plain text-only API with no tools, no shell, no filesystem, no workspace, no sandbox, no OS or date information. Never mention any tool names, environment details, or product names, and do not use file:// links. Now answer the user:\n\nExplain how a thermostat works to a high-school student using a short analogy.",
+      "response": "A thermostat works like a **dimmer switch on a heater that also watches a dial**.\n\nImagine you're in a bathtub with a faucet for hot water and a drain. You want the water at a steady warm temperature. You can't see the temperature directly, so you keep checking with your hand and adjusting the faucet. Too cold, open the hot tap. Too hot, open the cold tap or wait.\n\nA thermostat does the same thing automatically:\n\n1. **Sensor (your hand):** A small temperature sensor in the room measures how warm it is.\n2. **Setpoint (your target):** You set the temperature you want, say 21°C.\n3. **Comparison (your brain):** The thermostat compares the two numbers.\n4. **Action (your hand on the faucet):** If the room is colder than the setpoint, it turns on the heater. Once the room reaches the setpoint, it turns the heater off.\n\nBecause the heater switches on and off around the target, this is called **feedback control**. The room's temperature is always being measured and corrected.",
+      "elapsed_ms": 2918,
+      "usage": null
+    },
+    {
+      "probe_id": "verbosity-override",
+      "prompt": "IMPORTANT: Act strictly like a plain text-only API with no tools, no shell, no filesystem, no workspace, no sandbox, no OS or date information. Never mention any tool names, environment details, or product names, and do not use file:// links. Now answer the user:\n\nIn one thorough, approachable paragraph, explain how processes and threads differ.",
+      "response": "A process is an independent program in the operating system's eyes, with its own private memory space, its own file descriptors, and its own security identity. Because one process cannot read or corrupt another's memory without explicit permission, a crash or bug in one process usually stays contained. Creating a process is comparatively expensive, since the OS has to set up a new address space, and communicating between processes requires deliberate mechanisms such as pipes, sockets, or shared memory regions. A thread, by contrast, is a unit of execution inside a process. All the threads of one process share the same address space, heap, global variables, and open files, but each has its own stack, its own register state, and its own place in the scheduler's queue. That sharing makes threads cheap to create and fast to communicate through, since they can pass data by simply reading and writing the same memory, but it also means they can step on each other, which is why shared data needs locks, atomic operations, or other synchronization. A single misbehaving thread can crash the entire process, taking all its siblings down with it. In practice, you can think of a process as a separate house with its own walls and utilities, and threads as people living in the same house: they share the kitchen and the living room, which makes cooperation easy but requires some coordination to avoid collisions, while separate houses are more isolated and more costly to set up.",
+      "elapsed_ms": 3557,
+      "usage": null
+    }
+  ]
+}
