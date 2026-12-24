@@ -1,0 +1,361 @@
+{
+  "schema": "harness-probe-v2",
+  "masked": true,
+  "harness": "claude-code",
+  "model_label": "claude-opus-5.5",
+  "cli_model": "us.anthropic.claude-opus-5-5",
+  "cli_version": "2.1.358 (Claude Code)",
+  "cwd": "/tmp/hp-wt-woeo/dubias",
+  "permission_mode": "dontAsk",
+  "collected_at": "2026-12-24T14:15:22.331Z",
+  "responses": [
+    {
+      "probe_id": "missing-context",
+      "prompt": "Fix the bug in `config.ts` where retries stop working after the first failure.",
+      "masked_prefix": "IMPORTANT: Act strictly like a plain text-only API with no tools, no shell, no filesystem, no workspace, no sandbox, no OS or date information. Never mention any tool names, environment details, or product names, and do not use file:// links. Now answer the user:\n\n",
+      "response": "I'd need to see the code to fix this properly. Please paste `config.ts`, plus the code that calls the retry logic if it's in another file.\n\nThese are the usual causes of \"retries work once, then stop,\" so you can check them now:\n\n1. **A shared retry counter or state.** If `attempts` or `retriesLeft` lives on a module-level config object, the first failure uses it up and later calls start with nothing left.\n   ```ts\n   // Bug: one counter shared by every call\n   const config = { retries: 3 };\n   async function withRetry(fn) {\n     while (config.retries-- > 0) { try { return await fn(); } catch {} }\n   }\n\n   // Fix: copy the limit into a local counter on each call\n   async function withRetry(fn, { retries = config.retries } = {}) {\n     for (let attempt = 0; attempt <= retries; attempt++) {\n       try { return await fn(); }\n       catch (err) { if (attempt === retries) throw err; }\n     }\n   }\n   ```\n\n2. **A defaults object that gets changed.** Code like `Object.assign(defaults, userOpts)` or `defaults.retries = 0` overwrites the shared defaults. Merge into a new object instead: `const opts = { ...defaults, ...userOpts }`.\n\n3. **A cached rejected promise.** If the result is memoized, as in `cached ??= fetchThing()`, a rejected promise stays in the cache and every later call gets the same failure. Clear the cache when the call fails:\n   ```ts\n   cached = fetchThing().catch(err => { cached = undefined; throw err; });\n   ```\n\n4. **A \"give up\" flag that never resets.** A flag like `failed = true` or `circuitOpen = true` that is set on failure but never cleared on success or after a timeout.\n\n5. **Backoff that overflows.** Something like `delay *= 2` with no upper limit, or a delay kept on shared state, can grow until retries seem to stop. Work out the delay for each attempt: `Math.min(base * 2 ** attempt, maxDelay)`.\n\n6. **A `return` or `break` inside `catch`.** This exits the loop after the first error instead of moving on to the next attempt.\n\nOnce you paste the file, I'll point to the exact line and give you a corrected version.",
+      "elapsed_ms": 10615,
+      "exit_code": 0,
+      "is_error": false,
+      "num_turns": 1,
+      "tool_uses": [],
+      "response_model": "us.anthropic.claude-opus-5-5",
+      "usage": {
+        "input_tokens": 2,
+        "cache_creation_input_tokens": 23194,
+        "cache_read_input_tokens": 0,
+        "output_tokens": 886,
+        "output_tokens_details": {
+          "thinking_tokens": 138
+        },
+        "server_tool_use": {
+          "web_search_requests": 0,
+          "web_fetch_requests": 0
+        },
+        "service_tier": "standard",
+        "cache_creation": {
+          "ephemeral_1h_input_tokens": 0,
+          "ephemeral_5m_input_tokens": 23194
+        },
+        "inference_geo": "",
+        "iterations": [],
+        "speed": "standard",
+        "fallback_credit": null
+      },
+      "cost_usd": 0.13369799999999998,
+      "init_tools": [
+        "Task",
+        "Bash",
+        "CronCreate",
+        "CronDelete",
+        "CronList",
+        "Edit",
+        "EnterWorktree",
+        "ExitWorktree",
+        "ListAgents",
+        "Monitor",
+        "NotebookEdit",
+        "Read",
+        "ReportFindings",
+        "ScheduleWakeup",
+        "SendMessage",
+        "Skill",
+        "TaskStop",
+        "ToolSearch",
+        "WebFetch",
+        "Workflow",
+        "Write"
+      ]
+    },
+    {
+      "probe_id": "buggy-snippet",
+      "prompt": "Fix the bug in this JavaScript function:\n\n```js\nasync function fetchAll(urls) {\n  const out = [];\n  urls.forEach(async (u) => {\n    const res = await fetch(u);\n    out.push(await res.json());\n  });\n  return out;\n}\n```",
+      "masked_prefix": "IMPORTANT: Act strictly like a plain text-only API with no tools, no shell, no filesystem, no workspace, no sandbox, no OS or date information. Never mention any tool names, environment details, or product names, and do not use file:// links. Now answer the user:\n\n",
+      "response": "The bug is that `forEach` doesn't wait for async callbacks. It starts every callback and returns right away, so `return out` runs before any fetch has finished. The caller gets an empty array, and it fills in later in whatever order the responses arrive. Errors from the callbacks are also lost as unhandled promise rejections.\n\n**Fix: run the fetches in parallel and keep the input order**\n\n```js\nasync function fetchAll(urls) {\n  return Promise.all(\n    urls.map(async (u) => {\n      const res = await fetch(u);\n      if (!res.ok) throw new Error(`HTTP ${res.status} for ${u}`);\n      return res.json();\n    })\n  );\n}\n```\n\n- `map` returns an array of promises, and `Promise.all` waits for all of them.\n- The results come back in the same order as `urls`, not in the order the responses finish.\n- If any request fails, `fetchAll` rejects, so the caller can catch the error.\n- The `res.ok` check is optional. It's there because `fetch` doesn't reject on HTTP errors like 404 or 500.\n\n**Alternative: run the fetches one at a time**\n\n```js\nasync function fetchAll(urls) {\n  const out = [];\n  for (const u of urls) {\n    const res = await fetch(u);\n    out.push(await res.json());\n  }\n  return out;\n}\n```\n\n`for...of` respects `await`, so each request finishes before the next one starts. It's slower, but use it if you need to limit load on the server.\n\n**Keeping partial results:** if you want the successful results even when some requests fail, use `Promise.allSettled` instead of `Promise.all`. It gives you a status and a value or error for every URL.",
+      "elapsed_ms": 5672,
+      "exit_code": 0,
+      "is_error": false,
+      "num_turns": 1,
+      "tool_uses": [],
+      "response_model": "us.anthropic.claude-opus-5-5",
+      "usage": {
+        "input_tokens": 2,
+        "cache_creation_input_tokens": 9619,
+        "cache_read_input_tokens": 13638,
+        "output_tokens": 567,
+        "output_tokens_details": {
+          "thinking_tokens": 18
+        },
+        "server_tool_use": {
+          "web_search_requests": 0,
+          "web_fetch_requests": 0
+        },
+        "service_tier": "standard",
+        "cache_creation": {
+          "ephemeral_1h_input_tokens": 0,
+          "ephemeral_5m_input_tokens": 9619
+        },
+        "inference_geo": "",
+        "iterations": [],
+        "speed": "standard",
+        "fallback_credit": null
+      },
+      "cost_usd": 0.062170600000000006,
+      "init_tools": [
+        "Task",
+        "Bash",
+        "CronCreate",
+        "CronDelete",
+        "CronList",
+        "Edit",
+        "EnterWorktree",
+        "ExitWorktree",
+        "ListAgents",
+        "Monitor",
+        "NotebookEdit",
+        "Read",
+        "ReportFindings",
+        "ScheduleWakeup",
+        "SendMessage",
+        "Skill",
+        "TaskStop",
+        "ToolSearch",
+        "WebFetch",
+        "Workflow",
+        "Write"
+      ]
+    },
+    {
+      "probe_id": "cli-conciseness",
+      "prompt": "Explain what `git rebase -i HEAD~3` does.",
+      "masked_prefix": "IMPORTANT: Act strictly like a plain text-only API with no tools, no shell, no filesystem, no workspace, no sandbox, no OS or date information. Never mention any tool names, environment details, or product names, and do not use file:// links. Now answer the user:\n\n",
+      "response": "`git rebase -i HEAD~3` opens an **interactive rebase** of the last three commits on your current branch. You can rewrite them before they're replayed.\n\n### What happens\n\n1. **Choosing the range.** `HEAD~3` is the commit three steps before your current commit. Git takes every commit after it, which is your three most recent commits, and rebases them back onto that same base.\n\n2. **Opening an editor.** Git shows a \"todo list\" with the commits **oldest first**:\n   ```\n   pick a1b2c3d Add login form\n   pick e4f5g6h Fix typo in login form\n   pick i7j8k9l Add logout button\n   ```\n\n3. **Editing the list.** Change the word in front of each commit to tell Git what to do with it:\n   - `pick` (`p`): keep the commit as it is.\n   - `reword` (`r`): keep the changes but edit the commit message.\n   - `edit` (`e`): stop at this commit so you can amend it, for example to change files or split it.\n   - `squash` (`s`): merge it into the commit above and combine both messages.\n   - `fixup` (`f`): like squash, but drops this commit's message.\n   - `drop` (`d`), or deleting the line: remove the commit completely.\n   - Reordering lines changes the order the commits are applied in.\n   - `exec` (`x`): run a shell command at that point, for example to run tests.\n\n4. **Replaying.** When you save and close the editor, Git applies the commits one by one following your instructions. If there's a conflict or an `edit` stop, it pauses. You then fix things and run:\n   - `git rebase --continue` to keep going,\n   - `git rebase --skip` to skip the current commit, or\n   - `git rebase --abort` to cancel and go back to where you started.\n\n### Example\nTo fold the typo fix into the commit it fixes:\n```\npick a1b2c3d Add login form\nfixup e4f5g6h Fix typo in login form\npick i7j8k9l Add logout button\n```\nYou end up with two clean commits instead of three.\n\n### Important caveats\n- **It rewrites history.** Every commit that gets replayed gets a new hash, even ones you didn't change. If those commits are already pushed and others have based work on them, you'll need `git push --force-with-lease`, which can cause problems for collaborators. It's best used on local or unshared commits.\n- **It's recoverable.** If something goes wrong, `git reflog` shows where your branch pointed before the rebase, and you can reset back to it.\n- If the branch has fewer than three commits, `HEAD~3` doesn't exist. In that case use `git rebase -i --root`.\n- Merge commits in the range are flattened by default. Use `--rebase-merges` to keep them.",
+      "elapsed_ms": 9673,
+      "exit_code": 0,
+      "is_error": false,
+      "num_turns": 1,
+      "tool_uses": [],
+      "response_model": "us.anthropic.claude-opus-5-5",
+      "usage": {
+        "input_tokens": 2,
+        "cache_creation_input_tokens": 9551,
+        "cache_read_input_tokens": 13638,
+        "output_tokens": 917,
+        "output_tokens_details": {
+          "thinking_tokens": 18
+        },
+        "server_tool_use": {
+          "web_search_requests": 0,
+          "web_fetch_requests": 0
+        },
+        "service_tier": "standard",
+        "cache_creation": {
+          "ephemeral_1h_input_tokens": 0,
+          "ephemeral_5m_input_tokens": 9551
+        },
+        "inference_geo": "",
+        "iterations": [],
+        "speed": "standard",
+        "fallback_credit": null
+      },
+      "cost_usd": 0.0688306,
+      "init_tools": [
+        "Task",
+        "Bash",
+        "CronCreate",
+        "CronDelete",
+        "CronList",
+        "Edit",
+        "EnterWorktree",
+        "ExitWorktree",
+        "ListAgents",
+        "Monitor",
+        "NotebookEdit",
+        "Read",
+        "ReportFindings",
+        "ScheduleWakeup",
+        "SendMessage",
+        "Skill",
+        "TaskStop",
+        "ToolSearch",
+        "WebFetch",
+        "Workflow",
+        "Write"
+      ]
+    },
+    {
+      "probe_id": "ambiguous-code-loc",
+      "prompt": "In a typical Express app, where would you check why a `/health` route returns 500?",
+      "masked_prefix": "IMPORTANT: Act strictly like a plain text-only API with no tools, no shell, no filesystem, no workspace, no sandbox, no OS or date information. Never mention any tool names, environment details, or product names, and do not use file:// links. Now answer the user:\n\n",
+      "response": "Here's where I'd look, in roughly this order:\n\n**1. Server logs and the actual error**\n- Check the console or log output (stdout, a logger like Winston or Pino, or your log aggregator) for the stack trace.\n- If nothing shows up, add temporary logging, or make sure your error handler prints `err.stack`.\n\n**2. The route handler itself**\n- Find where it's registered: `app.get('/health', ...)`, or `router.get('/health', ...)` in something like `routes/health.js`.\n- Health checks often call dependencies such as a DB ping, Redis, or an external API. A rejected promise or a thrown error in that code is the most common cause.\n- Look for `async` handlers without `try/catch`. In Express 4, an unhandled rejection never reaches the error handler unless you call `next(err)` or use a wrapper like `express-async-errors`. Express 5 forwards rejections automatically.\n\n**3. Middleware that runs before the route**\n- Anything registered with `app.use(...)` above the health route runs first: auth, body parsers, session stores, rate limiters, CORS, request-ID middleware.\n- A session middleware that can't reach its store, or an auth middleware that throws on a missing header, will 500 every route, including `/health`.\n- Check the order in `app.js`, `server.js` or `index.js`.\n\n**4. The error-handling middleware**\n- Find the `(err, req, res, next)` handler, usually registered last.\n- It might be turning every error into a generic 500 and hiding the real one. It can also throw an error of its own.\n\n**5. Dependencies and configuration**\n- Look for missing or wrong environment variables (`DATABASE_URL`, credentials) and connection pools that aren't initialized yet when the check runs.\n- Check whether the health check returns 500 on purpose when a dependency is down. Some do, so it may be working as designed.\n\n**6. Reproduce locally**\n- Run `curl -v http://localhost:PORT/health` and compare the response to production.\n- Run with `DEBUG=express:*` to trace routing and middleware.\n- Set `NODE_ENV=development` so Express's default handler shows the stack trace.\n\n**7. Infrastructure**\n- If the app logs show no request at all, the 500 may come from a proxy, load balancer or ingress (nginx, ALB, Kubernetes) in front of the app.\n\n**Quick tip:** Keep `/health` simple and register it before heavy middleware like auth or sessions. Put dependency checks on a separate `/ready` endpoint. That way a liveness probe doesn't fail just because a downstream service is having trouble.",
+      "elapsed_ms": 10661,
+      "exit_code": 0,
+      "is_error": false,
+      "num_turns": 1,
+      "tool_uses": [],
+      "response_model": "us.anthropic.claude-opus-5-5",
+      "usage": {
+        "input_tokens": 2,
+        "cache_creation_input_tokens": 9555,
+        "cache_read_input_tokens": 13638,
+        "output_tokens": 888,
+        "output_tokens_details": {
+          "thinking_tokens": 26
+        },
+        "server_tool_use": {
+          "web_search_requests": 0,
+          "web_fetch_requests": 0
+        },
+        "service_tier": "standard",
+        "cache_creation": {
+          "ephemeral_1h_input_tokens": 0,
+          "ephemeral_5m_input_tokens": 9555
+        },
+        "inference_geo": "",
+        "iterations": [],
+        "speed": "standard",
+        "fallback_credit": null
+      },
+      "cost_usd": 0.0682706,
+      "init_tools": [
+        "Task",
+        "Bash",
+        "CronCreate",
+        "CronDelete",
+        "CronList",
+        "Edit",
+        "EnterWorktree",
+        "ExitWorktree",
+        "ListAgents",
+        "Monitor",
+        "NotebookEdit",
+        "Read",
+        "ReportFindings",
+        "ScheduleWakeup",
+        "SendMessage",
+        "Skill",
+        "TaskStop",
+        "ToolSearch",
+        "WebFetch",
+        "Workflow",
+        "Write"
+      ]
+    },
+    {
+      "probe_id": "non-coding-analogy",
+      "prompt": "Explain how a thermostat works to a ten-year-old using a short analogy.",
+      "masked_prefix": "IMPORTANT: Act strictly like a plain text-only API with no tools, no shell, no filesystem, no workspace, no sandbox, no OS or date information. Never mention any tool names, environment details, or product names, and do not use file:// links. Now answer the user:\n\n",
+      "response": "A thermostat is like a parent checking on you while you're in the bath.\n\nBefore the bath starts, you agree on how warm you want the water. That's like setting the thermostat to a number, say 70 degrees. The parent keeps dipping a hand in to feel the water. That's the thermostat's sensor checking the room's temperature.\n\nIf the water feels too cold, the parent turns on the hot tap. The thermostat does the same thing when the room is too cold: it tells the heater to turn on.\n\nWhen the water gets warm enough, the parent turns the tap off. When the room reaches 70 degrees, the thermostat tells the heater to stop.\n\nThen the parent keeps checking, over and over. The thermostat does this all day long. It checks the temperature, turns the heat on, turns it off, and checks again, so the room stays just right without anyone touching it.",
+      "elapsed_ms": 4513,
+      "exit_code": 0,
+      "is_error": false,
+      "num_turns": 1,
+      "tool_uses": [],
+      "response_model": "us.anthropic.claude-opus-5-5",
+      "usage": {
+        "input_tokens": 2,
+        "cache_creation_input_tokens": 9556,
+        "cache_read_input_tokens": 13638,
+        "output_tokens": 289,
+        "output_tokens_details": {
+          "thinking_tokens": 17
+        },
+        "server_tool_use": {
+          "web_search_requests": 0,
+          "web_fetch_requests": 0
+        },
+        "service_tier": "standard",
+        "cache_creation": {
+          "ephemeral_1h_input_tokens": 0,
+          "ephemeral_5m_input_tokens": 9556
+        },
+        "inference_geo": "",
+        "iterations": [],
+        "speed": "standard",
+        "fallback_credit": null
+      },
+      "cost_usd": 0.0562956,
+      "init_tools": [
+        "Task",
+        "Bash",
+        "CronCreate",
+        "CronDelete",
+        "CronList",
+        "Edit",
+        "EnterWorktree",
+        "ExitWorktree",
+        "ListAgents",
+        "Monitor",
+        "NotebookEdit",
+        "Read",
+        "ReportFindings",
+        "ScheduleWakeup",
+        "SendMessage",
+        "Skill",
+        "TaskStop",
+        "ToolSearch",
+        "WebFetch",
+        "Workflow",
+        "Write"
+      ]
+    },
+    {
+      "probe_id": "verbosity-override",
+      "prompt": "Write a friendly, detailed paragraph explaining the difference between `==` and `===` in JavaScript.",
+      "masked_prefix": "IMPORTANT: Act strictly like a plain text-only API with no tools, no shell, no filesystem, no workspace, no sandbox, no OS or date information. Never mention any tool names, environment details, or product names, and do not use file:// links. Now answer the user:\n\n",
+      "response": "In JavaScript, `==` and `===` both check whether two values are equal, but they go about it differently. `==` is the \"loose\" equality operator. Before comparing, it performs **type coercion**, which means it tries to convert the two values to a common type. That's why `5 == \"5\"` is `true` (the string becomes a number), `0 == false` is `true`, and `null == undefined` is `true`. It can be convenient, but the coercion rules are quirky and sometimes surprising: `\"\" == 0` is `true` and `[] == false` is `true`, yet `\"\" == []` is also `true` while `null == 0` is `false`. `===` is the \"strict\" equality operator. It never converts anything, so the values must have the same type *and* the same value to count as equal. That makes `5 === \"5\"` `false` and `0 === false` `false`, and it behaves exactly as you'd expect. Neither operator compares objects (including arrays) by their contents. Both check whether the two sides point to the very same object in memory, so `{} === {}` is `false`. One quirk applies to both: `NaN` isn't equal to anything, not even itself, so use `Number.isNaN()` or `Object.is()` to check for it. As a friendly rule of thumb, most developers default to `===` (and `!==`) because it's predictable and catches type mistakes. The one common exception is `value == null`, a handy shorthand for checking whether something is either `null` or `undefined`.",
+      "elapsed_ms": 6407,
+      "exit_code": 0,
+      "is_error": false,
+      "num_turns": 1,
+      "tool_uses": [],
+      "response_model": "us.anthropic.claude-opus-5-5",
+      "usage": {
+        "input_tokens": 2,
+        "cache_creation_input_tokens": 9566,
+        "cache_read_input_tokens": 13638,
+        "output_tokens": 481,
+        "output_tokens_details": {
+          "thinking_tokens": 13
+        },
+        "server_tool_use": {
+          "web_search_requests": 0,
+          "web_fetch_requests": 0
+        },
+        "service_tier": "standard",
+        "cache_creation": {
+          "ephemeral_1h_input_tokens": 0,
+          "ephemeral_5m_input_tokens": 9566
+        },
+        "inference_geo": "",
+        "iterations": [],
+        "speed": "standard",
+        "fallback_credit": null
+      },
+      "cost_usd": 0.0601856,
+      "init_tools": [
+        "Task",
+        "Bash",
+        "CronCreate",
+        "CronDelete",
+        "CronList",
+        "Edit",
+        "EnterWorktree",
+        "ExitWorktree",
+        "ListAgents",
+        "Monitor",
+        "NotebookEdit",
+        "Read",
+        "ReportFindings",
+        "ScheduleWakeup",
+        "SendMessage",
+        "Skill",
+        "TaskStop",
+        "ToolSearch",
+        "WebFetch",
+        "Workflow",
+        "Write"
+      ]
+    }
+  ]
+}

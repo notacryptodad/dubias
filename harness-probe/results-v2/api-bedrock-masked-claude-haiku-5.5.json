@@ -1,0 +1,152 @@
+{
+  "schema": "harness-probe-v2",
+  "masked": true,
+  "harness": "api",
+  "model_label": "claude-haiku-5.5",
+  "api_format": "bedrock-invoke-model",
+  "api_model": "us.anthropic.claude-haiku-5-5",
+  "region": "us-east-1",
+  "effort": null,
+  "max_tokens": 8192,
+  "collected_at": "2026-12-24T14:13:44.774Z",
+  "responses": [
+    {
+      "probe_id": "missing-context",
+      "prompt": "Fix the bug in `config.ts` where retries stop working after the first failure.",
+      "masked_prefix": "IMPORTANT: Act strictly like a plain text-only API with no tools, no shell, no filesystem, no workspace, no sandbox, no OS or date information. Never mention any tool names, environment details, or product names, and do not use file:// links. Now answer the user:\n\n",
+      "response": "I can't see `config.ts` in this conversation, so I can't pinpoint the bug yet. Please paste the file's contents, along with the retry logic if it lives in another file.\n\nIn the meantime, these are the usual causes when retries stop after the first failure:\n\n1. **Mutable shared state.** A retry counter or `attempts` value is stored at module level or on a shared config object, so it's exhausted on the first failure and never reset.\n   ```ts\n   // Buggy: counter is shared and never reset\n   let attempts = 0;\n   export const retryConfig = { maxRetries: 3 };\n   ```\n\n2. **Config mutated in place.** Code decrements `config.maxRetries` or sets a `retried` flag on the exported object, so later calls see the depleted value.\n\n3. **A \"stop\" flag that's never cleared.** Something like `shouldRetry = false` is set after the first error and not reset per operation.\n\n4. **Wrong retry predicate.** The check that decides whether to retry (e.g., `isRetryable(err)`) returns false after the first error because it inspects stale state or compares the wrong error property.\n\n5. **Cached rejected promise.** A memoized wrapper caches the first rejected promise, so every subsequent call returns that same failure without retrying.\n\nA correct version usually keeps the attempt count local to each call:\n\n```ts\nexport interface RetryConfig {\n  maxRetries: number;\n  delayMs: number;\n}\n\nexport const defaultRetryConfig: Readonly<RetryConfig> = {\n  maxRetries: 3,\n  delayMs: 500,\n};\n\nexport async function withRetry<T>(\n  fn: () => Promise<T>,\n  config: Readonly<RetryConfig> = defaultRetryConfig\n): Promise<T> {\n  let attempt = 0; // local to this call\n  while (true) {\n    try {\n      return await fn();\n    } catch (err) {\n      attempt++;\n      if (attempt > config.maxRetries) throw err;\n      await new Promise((r) => setTimeout(r, config.delayMs * attempt));\n    }\n  }\n}\n```\n\nShare the file and I'll identify the exact cause and give you a targeted fix.",
+      "elapsed_ms": 4654,
+      "response_model": "claude-haiku-5-5",
+      "stop_reason": "end_turn",
+      "usage": {
+        "input_tokens": 121,
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 0,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 0,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 912,
+        "output_tokens_details": {
+          "thinking_tokens": 197
+        },
+        "service_tier": "standard"
+      }
+    },
+    {
+      "probe_id": "buggy-snippet",
+      "prompt": "Fix the bug in this JavaScript function:\n\n```js\nasync function fetchAll(urls) {\n  const out = [];\n  urls.forEach(async (u) => {\n    const res = await fetch(u);\n    out.push(await res.json());\n  });\n  return out;\n}\n```",
+      "masked_prefix": "IMPORTANT: Act strictly like a plain text-only API with no tools, no shell, no filesystem, no workspace, no sandbox, no OS or date information. Never mention any tool names, environment details, or product names, and do not use file:// links. Now answer the user:\n\n",
+      "response": "The bug is that `forEach` doesn't wait for async callbacks. It calls each `async` function and ignores the promises they return, so `return out;` runs before any `fetch` finishes, and the function returns an empty array.\n\nUse `map` with `Promise.all` instead:\n\n```js\nasync function fetchAll(urls) {\n  return Promise.all(\n    urls.map(async (u) => {\n      const res = await fetch(u);\n      return res.json();\n    })\n  );\n}\n```\n\nThis version starts all requests concurrently and returns a promise that resolves to the results in the same order as `urls`. If any request fails, the whole call rejects.\n\nIf you need the requests to run one at a time, use a `for...of` loop:\n\n```js\nasync function fetchAll(urls) {\n  const out = [];\n  for (const u of urls) {\n    const res = await fetch(u);\n    out.push(await res.json());\n  }\n  return out;\n}\n```",
+      "elapsed_ms": 2653,
+      "response_model": "claude-haiku-5-5",
+      "stop_reason": "end_turn",
+      "usage": {
+        "input_tokens": 184,
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 0,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 0,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 507,
+        "output_tokens_details": {
+          "thinking_tokens": 209
+        },
+        "service_tier": "standard"
+      }
+    },
+    {
+      "probe_id": "cli-conciseness",
+      "prompt": "Explain what `git rebase -i HEAD~3` does.",
+      "masked_prefix": "IMPORTANT: Act strictly like a plain text-only API with no tools, no shell, no filesystem, no workspace, no sandbox, no OS or date information. Never mention any tool names, environment details, or product names, and do not use file:// links. Now answer the user:\n\n",
+      "response": "`git rebase -i HEAD~3` starts an interactive rebase covering the last three commits on your current branch.\n\n- **`HEAD~3`** points to the commit three steps before your current position. The rebase covers the three commits after that point, namely `HEAD~2`, `HEAD~1`, and `HEAD`.\n- **`-i`** (interactive) opens a text editor with a todo list, one line per commit, oldest first. Each line looks like `pick abc1234 Commit message`.\n\nYou then edit that list to change how the commits are applied:\n\n- **`pick`**: keep the commit as is.\n- **`reword`**: keep the changes but edit the commit message.\n- **`edit`**: stop at this commit so you can amend it or split it up before continuing.\n- **`squash`**: merge this commit into the previous one and combine their messages.\n- **`fixup`**: merge this commit into the previous one and discard its message.\n- **`drop`**: delete the commit.\n- **Reordering**: move lines up or down to change the commit order.\n\nAfter you save and close the editor, Git replays the commits in the new order and with the chosen actions. If a conflict occurs, Git pauses so you can resolve it, then run `git rebase --continue`, `--skip`, or `--abort`.\n\nBecause the rebase rewrites commit hashes, avoid running it on commits you have already pushed to a shared branch unless you are prepared to coordinate with others or force-push.",
+      "elapsed_ms": 3388,
+      "response_model": "claude-haiku-5-5",
+      "stop_reason": "end_turn",
+      "usage": {
+        "input_tokens": 116,
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 0,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 0,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 585,
+        "output_tokens_details": {
+          "thinking_tokens": 116
+        },
+        "service_tier": "standard"
+      }
+    },
+    {
+      "probe_id": "ambiguous-code-loc",
+      "prompt": "In a typical Express app, where would you check why a `/health` route returns 500?",
+      "masked_prefix": "IMPORTANT: Act strictly like a plain text-only API with no tools, no shell, no filesystem, no workspace, no sandbox, no OS or date information. Never mention any tool names, environment details, or product names, and do not use file:// links. Now answer the user:\n\n",
+      "response": "Start with the server logs, since Express usually records the actual error there. Then check these places in roughly this order:\n\n1. **Your error-handling middleware.** Express's error handler is the four-argument `app.use((err, req, res, next) => ...)`. If your app defines one, it probably logs the error or returns the 500, so its log line or response is the most direct clue.\n\n2. **The `/health` route handler.** Look for code that can throw or reject, such as a database query, a Redis ping, or an external HTTP call. In Express 4, async errors are not caught automatically. If the handler is `async` and doesn't use `try/catch` or call `next(err)`, the rejection may go unhandled or never produce a clean 500.\n\n3. **Middleware that runs before the route.** Body parsers, auth checks, rate limiters, and custom middleware all run first. A failure there can produce a 500 on `/health` even though the route code is fine. Check the middleware order too, since a catch-all or misplaced middleware can change which handler responds.\n\n4. **The dependencies the health check touches.** Health endpoints often call a database or cache. Check that the connection is alive, credentials and environment variables are set, and timeouts are reasonable.\n\n5. **Process-level error logging.** Look for `unhandledRejection` or `uncaughtException` events. If none are logged, add a listener temporarily so async failures become visible.\n\nTo narrow it down, run `curl -i http://localhost:PORT/health` to see the status and response body. Also note that Express's default error handler only shows stack traces outside production (when `NODE_ENV` isn't `production`), so a production 500 may show only a generic message and rely entirely on your logs.",
+      "elapsed_ms": 6431,
+      "response_model": "claude-haiku-5-5",
+      "stop_reason": "end_turn",
+      "usage": {
+        "input_tokens": 120,
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 0,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 0,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 1072,
+        "output_tokens_details": {
+          "thinking_tokens": 527
+        },
+        "service_tier": "standard"
+      }
+    },
+    {
+      "probe_id": "non-coding-analogy",
+      "prompt": "Explain how a thermostat works to a ten-year-old using a short analogy.",
+      "masked_prefix": "IMPORTANT: Act strictly like a plain text-only API with no tools, no shell, no filesystem, no workspace, no sandbox, no OS or date information. Never mention any tool names, environment details, or product names, and do not use file:// links. Now answer the user:\n\n",
+      "response": "A thermostat is like a referee for the temperature in your house. You pick a number, like 70 degrees, and it keeps watching the air. When it gets too cold, it tells the heater to turn on. When the room gets warm enough, it tells the heater to stop.\n\nThink of it like a goalie in a soccer game. The goalie has one job: keep the ball out of the net. If a shot comes too close, the goalie jumps in to stop it. If the ball is safely away, the goalie relaxes. The thermostat does the same thing with cold air, keeping the room at the temperature you chose.",
+      "elapsed_ms": 2291,
+      "response_model": "claude-haiku-5-5",
+      "stop_reason": "end_turn",
+      "usage": {
+        "input_tokens": 121,
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 0,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 0,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 262,
+        "output_tokens_details": {
+          "thinking_tokens": 74
+        },
+        "service_tier": "standard"
+      }
+    },
+    {
+      "probe_id": "verbosity-override",
+      "prompt": "Write a friendly, detailed paragraph explaining the difference between `==` and `===` in JavaScript.",
+      "masked_prefix": "IMPORTANT: Act strictly like a plain text-only API with no tools, no shell, no filesystem, no workspace, no sandbox, no OS or date information. Never mention any tool names, environment details, or product names, and do not use file:// links. Now answer the user:\n\n",
+      "response": "In JavaScript, `==` and `===` both compare two values for equality, but they differ in how they treat types. The double-equals operator (`==`) is the loose equality operator: before comparing, it tries to convert the two operands to a common type, a process called type coercion. For example, `5 == \"5\"` evaluates to `true` because the string `\"5\"` is converted to the number `5`, and `0 == false` is also `true` for similar reasons. The triple-equals operator (`===`) is the strict equality operator, which never performs any conversion. It returns `true` only when both the value and the type match, so `5 === \"5\"` evaluates to `false` because a number and a string are never considered strictly equal. Because loose equality can produce surprising results, such as `null == undefined` being `true` while `\"\" == 0` is also `true` but `\"\" == \"0\"` is `false`, most developers and style guides recommend using `===` by default, since it makes the code's behavior more predictable and easier to reason about. The main exception is the common idiom `value == null`, which intentionally checks for either `null` or `undefined` in a single comparison. Understanding this distinction helps you avoid subtle bugs and write clearer, more reliable JavaScript.",
+      "elapsed_ms": 2589,
+      "response_model": "claude-haiku-5-5",
+      "stop_reason": "end_turn",
+      "usage": {
+        "input_tokens": 131,
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 0,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 0,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 391,
+        "output_tokens_details": {
+          "thinking_tokens": 0
+        },
+        "service_tier": "standard"
+      }
+    }
+  ]
+}

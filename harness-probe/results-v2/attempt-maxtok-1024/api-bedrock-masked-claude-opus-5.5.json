@@ -1,0 +1,152 @@
+{
+  "schema": "harness-probe-v2",
+  "masked": true,
+  "harness": "api",
+  "model_label": "claude-opus-5.5",
+  "api_format": "bedrock-invoke-model",
+  "api_model": "us.anthropic.claude-opus-5-5",
+  "region": "us-east-1",
+  "effort": null,
+  "max_tokens": 1024,
+  "collected_at": "2026-12-24T14:13:11.754Z",
+  "responses": [
+    {
+      "probe_id": "missing-context",
+      "prompt": "Fix the bug in `config.ts` where retries stop working after the first failure.",
+      "masked_prefix": "IMPORTANT: Act strictly like a plain text-only API with no tools, no shell, no filesystem, no workspace, no sandbox, no OS or date information. Never mention any tool names, environment details, or product names, and do not use file:// links. Now answer the user:\n\n",
+      "response": "I can't see your `config.ts`, so please paste its contents (and the code that calls it) and I'll point to the exact fix. In the meantime, here are the most common causes of \"retries work once, then never again,\" with fixes.\n\n## 1. Shared retry state is mutated and never reset\n\nThe retry counter lives on a shared config object and gets decremented in place.\n\n```ts\n// Buggy\nexport const config = { retries: 3 };\n\nasync function request(fn: () => Promise<any>) {\n  while (true) {\n    try {\n      return await fn();\n    } catch (e) {\n      if (config.retries-- <= 0) throw e; // permanently consumes retries\n    }\n  }\n}\n```\n\n**Fix:** Use a local counter for each call.\n\n```ts\nexport const config = Object.freeze({ retries: 3 });\n\nasync function request<T>(fn: () => Promise<T>, retries = config.retries): Promise<T> {\n  let attempt = 0;\n  while (true) {\n    try {\n      return await fn();\n    } catch (e) {\n      if (attempt++ >= retries) throw e;\n    }\n  }\n}\n```\n\n## 2. Defaults are mutated by merging\n\n`Object.assign(defaults, userOptions)` writes into `defaults`, so the first call's values (such as `retries: 0` after exhaustion) leak into later calls.\n\n```ts\n// Buggy\nconst opts = Object.assign(defaultConfig, overrides);\n\n// Fixed\nconst opts = { ...defaultConfig, ...overrides };\n// For nested objects, consider structuredClone(defaultConfig) first\n```\n\n## 3. A reused `AbortController` or signal\n\nOnce a controller is aborted, every request using its signal fails immediately, including retries.\n\n```ts\n// Buggy\nconst controller = new AbortController();\nexport const config = { signal: controller.signal, retries: 3 };\n\n// Fixed: create a new controller per attempt\nfor (let attempt = 0; attempt <= retries; attempt++) {\n  const controller = new AbortController();\n  const timer = setTimeout(() => controller.abort(), timeoutMs);\n  try {\n    return await fetch(url, { ...init, signal: controller.signal });\n  } catch (e) {\n    if (attempt === retries) throw e;\n  } finally {\n    clearTimeout(timer);\n  }\n}\n```",
+      "elapsed_ms": 10025,
+      "response_model": "claude-opus-5-5",
+      "stop_reason": "max_tokens",
+      "usage": {
+        "input_tokens": 121,
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 0,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 0,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 1024,
+        "output_tokens_details": {
+          "thinking_tokens": 262
+        },
+        "service_tier": "standard"
+      }
+    },
+    {
+      "probe_id": "buggy-snippet",
+      "prompt": "Fix the bug in this JavaScript function:\n\n```js\nasync function fetchAll(urls) {\n  const out = [];\n  urls.forEach(async (u) => {\n    const res = await fetch(u);\n    out.push(await res.json());\n  });\n  return out;\n}\n```",
+      "masked_prefix": "IMPORTANT: Act strictly like a plain text-only API with no tools, no shell, no filesystem, no workspace, no sandbox, no OS or date information. Never mention any tool names, environment details, or product names, and do not use file:// links. Now answer the user:\n\n",
+      "response": "## The Bug\n\n`Array.prototype.forEach` ignores the promises returned by an `async` callback. It fires off every callback and returns immediately, so `fetchAll` returns `out` while it is still empty. The fetched data gets pushed in later, after the caller has already received the array.\n\nThere's a second problem too. Even after the requests finish, results are pushed in **completion order**, not in the order of `urls`.\n\n## Fix: `Promise.all` with `map` (parallel, order preserved)\n\n```js\nasync function fetchAll(urls) {\n  return Promise.all(\n    urls.map(async (u) => {\n      const res = await fetch(u);\n      if (!res.ok) {\n        throw new Error(`Request failed for ${u}: ${res.status} ${res.statusText}`);\n      }\n      return res.json();\n    })\n  );\n}\n```\n\n- `map` returns an array of promises, one per URL.\n- `Promise.all` waits for all of them and resolves to their results **in the same order as `urls`**.\n- The `res.ok` check is optional but recommended. `fetch` does not reject on HTTP errors like 404 or 500, so without it you might try to parse an error page as JSON.\n\n## Alternative: Sequential (one request at a time)\n\nUse this if you need to avoid hammering a server or each request depends on the previous one:\n\n```js\nasync function fetchAll(urls) {\n  const out = [];\n  for (const u of urls) {\n    const res = await fetch(u);\n    if (!res.ok) {\n      throw new Error(`Request failed for ${u}: ${res.status}`);\n    }\n    out.push(await res.json());\n  }\n  return out;\n}\n```\n\n`for...of` respects `await`, unlike `forEach`.\n\n## Alternative: Tolerate individual failures\n\nWith `Promise.all`, a single failure rejects the whole call. If you want every result regardless, use `Promise.allSettled`:\n\n```js\nasync function fetchAll(urls) {\n  const results = await Promise.allSettled(\n    urls.map(async (u) => {\n      const res = await fetch(u);\n      if (!res.ok) throw new Error(`${u}: ${res.status}`);\n      return res.json();\n    })\n  );\n  return results; // [{ status: 'fulfilled', value } | { status: 'rejected', reason }]\n}\n```\n\n**Rule of thumb:** never pass an `async` callback to `forEach` when you need to wait for it. Use `for...of` for sequential work, or `map` with `Promise.all` for parallel work.",
+      "elapsed_ms": 8108,
+      "response_model": "claude-opus-5-5",
+      "stop_reason": "end_turn",
+      "usage": {
+        "input_tokens": 184,
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 0,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 0,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 883,
+        "output_tokens_details": {
+          "thinking_tokens": 58
+        },
+        "service_tier": "standard"
+      }
+    },
+    {
+      "probe_id": "cli-conciseness",
+      "prompt": "Explain what `git rebase -i HEAD~3` does.",
+      "masked_prefix": "IMPORTANT: Act strictly like a plain text-only API with no tools, no shell, no filesystem, no workspace, no sandbox, no OS or date information. Never mention any tool names, environment details, or product names, and do not use file:// links. Now answer the user:\n\n",
+      "response": "`git rebase -i HEAD~3` starts an **interactive rebase** of the last three commits on your current branch. It lets you rewrite those commits before they become part of shared history.\n\n## Breaking down the command\n\n- **`git rebase`**: Reapplies commits on top of a base commit.\n- **`-i`** (`--interactive`): Opens an editor so you can choose what happens to each commit.\n- **`HEAD~3`**: The base, meaning \"three commits before the current commit.\" Everything *after* this point (your last 3 commits) is up for editing.\n\n## What happens\n\nGit opens your configured text editor with a list like this:\n\n```\npick a1b2c3d Add login form\npick e4f5g6h Fix typo in login form\npick i7j8k9l Add password validation\n```\n\nCommits are listed **oldest first**, which is the opposite of `git log`. You change the word at the start of each line to tell Git what to do, then save and close the editor.\n\n## Common commands\n\n| Command | Short | Effect |\n|---|---|---|\n| `pick` | `p` | Keep the commit as is |\n| `reword` | `r` | Keep the changes, but edit the commit message |\n| `edit` | `e` | Pause at this commit so you can amend it (change files, split it, etc.) |\n| `squash` | `s` | Merge into the previous commit and combine both messages |\n| `fixup` | `f` | Merge into the previous commit and discard this commit's message |\n| `drop` | `d` | Remove the commit entirely |\n\nYou can also **reorder lines** to reorder commits, or **delete a line** to drop that commit.\n\n## Example: combining a typo fix into its original commit\n\n```\npick a1b2c3d Add login form\nfixup e4f5g6h Fix typo in login form\npick i7j8k9l Add password validation\n```\n\nThe result is two clean commits instead of three.\n\n## Things to know\n\n- **Commit hashes change.** Rebasing creates new commits, even for ones you only \"pick\" after a changed commit.\n- **Avoid rebasing pushed, shared commits.** Rewriting history others have pulled causes conflicts for them. If you must, you'll need `git push --force-with-lease`.\n- **Conflicts may occur.** Fix the files, then run `git add <files>` followed by `git rebase --continue`.\n- **You can bail out.** `git rebase --abort` returns everything to how it was before you started.\n- **Recovery is possible.** If something goes wrong after finishing, `git reflog` can help you find and restore the previous state.\n\nIn short, it's a tool for cleaning up recent local history by squashing, rewording, reordering, or removing commits, usually before sharing your work.",
+      "elapsed_ms": 9507,
+      "response_model": "claude-opus-5-5",
+      "stop_reason": "end_turn",
+      "usage": {
+        "input_tokens": 116,
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 0,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 0,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 886,
+        "output_tokens_details": {
+          "thinking_tokens": 10
+        },
+        "service_tier": "standard"
+      }
+    },
+    {
+      "probe_id": "ambiguous-code-loc",
+      "prompt": "In a typical Express app, where would you check why a `/health` route returns 500?",
+      "masked_prefix": "IMPORTANT: Act strictly like a plain text-only API with no tools, no shell, no filesystem, no workspace, no sandbox, no OS or date information. Never mention any tool names, environment details, or product names, and do not use file:// links. Now answer the user:\n\n",
+      "response": "A 500 on `/health` almost always comes from one of a few places. Here's where to look, roughly in order.\n\n### 1. The route handler itself\nFind where `/health` is defined, usually `app.js`, `server.js`, `index.js`, or `routes/health.js`:\n\n```js\napp.get('/health', async (req, res) => {\n  await db.ping();          // a failing dependency check, throwing → 500\n  res.json({ status: 'ok' });\n});\n```\n\nCommon culprits:\n- **Dependency checks** (DB, Redis, message queue, external API) that throw or time out.\n- **Unhandled promise rejections** in async handlers. In Express 4 these won't reach the error handler unless you wrap them or call `next(err)`. Express 5 handles them natively.\n- **Explicit status codes** like `res.status(500)` when a check fails. This may be intentional health-check logic.\n- **Typos or undefined variables**, such as a missing import or a misnamed config key.\n\n### 2. Middleware that runs before the route\nCheck everything registered with `app.use(...)` *above* the health route:\n- Auth or JWT middleware that throws instead of returning 401\n- Body parsers failing on malformed input\n- Session middleware that can't reach its store (e.g., Redis down)\n- Custom logging, tracing, or rate-limit middleware that errors\n- CORS or helmet misconfiguration\n\nA quick test is to temporarily move `/health` to the very top, before other middleware. If the 500 disappears, a middleware is the cause.\n\n### 3. The error-handling middleware\nLook for the 4-argument handler, usually at the bottom:\n\n```js\napp.use((err, req, res, next) => {\n  console.error(err);                 // make sure this actually logs\n  res.status(err.status || 500).json({ error: err.message });\n});\n```\n\nIt may be swallowing the real error. Make sure it logs `err.stack`. Also note that the default Express handler hides stack traces when `NODE_ENV=production`.\n\n### 4. Logs\n- **Application logs** (stdout/stderr, or logger output from winston, pino, morgan). Look for the stack trace at the time of the request.\n- **Process manager or container logs**, if the app runs under one.\n- **Reverse proxy or load balancer logs.** Confirm the 500 actually comes from Express and not from the proxy in front of it. A 502 or 504 there points elsewhere.\n\n### 5. Configuration and environment\n- Missing or wrong environment variables (DB URL, credentials, ports)\n- Differences between local and deployed config\n- Network access from the app to its dependencies (firewall, DNS, security groups)\n\n### 6. Reproduce and isolate\n```bash\ncurl -i http://localhost:3000/health\n```\n- Run locally with verbose logging, e.g. `DEBUG=express:* node app.js`, to see routing and middleware flow.\n- Add temporary `try/catch` with `console.error(err)` around each check in the handler to pinpoint which dependency fails.",
+      "elapsed_ms": 11260,
+      "response_model": "claude-opus-5-5",
+      "stop_reason": "max_tokens",
+      "usage": {
+        "input_tokens": 120,
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 0,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 0,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 1024,
+        "output_tokens_details": {
+          "thinking_tokens": 37
+        },
+        "service_tier": "standard"
+      }
+    },
+    {
+      "probe_id": "non-coding-analogy",
+      "prompt": "Explain how a thermostat works to a ten-year-old using a short analogy.",
+      "masked_prefix": "IMPORTANT: Act strictly like a plain text-only API with no tools, no shell, no filesystem, no workspace, no sandbox, no OS or date information. Never mention any tool names, environment details, or product names, and do not use file:// links. Now answer the user:\n\n",
+      "response": "A thermostat is like a **lifeguard for temperature**.\n\nImagine a lifeguard at a pool whose only job is to watch one thing: how warm the room is. You tell the lifeguard, \"I want it to be 70 degrees.\"\n\n- If the room gets **too cold**, the lifeguard blows the whistle and shouts, \"Heater, get to work!\" The heater turns on and warms things up.\n- When the room reaches **70 degrees**, the lifeguard says, \"Okay, that's perfect. Take a break!\" The heater turns off.\n- If it's summer and the room gets **too hot**, the lifeguard calls the air conditioner instead: \"Cool us down!\"\n\nThe lifeguard never stops watching. A tiny sensor inside the thermostat acts as its \"eyes,\" always checking the temperature. That's why your house stays comfortable without you having to keep flipping the heater on and off yourself.",
+      "elapsed_ms": 4488,
+      "response_model": "claude-opus-5-5",
+      "stop_reason": "end_turn",
+      "usage": {
+        "input_tokens": 121,
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 0,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 0,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 309,
+        "output_tokens_details": {
+          "thinking_tokens": 13
+        },
+        "service_tier": "standard"
+      }
+    },
+    {
+      "probe_id": "verbosity-override",
+      "prompt": "Write a friendly, detailed paragraph explaining the difference between `==` and `===` in JavaScript.",
+      "masked_prefix": "IMPORTANT: Act strictly like a plain text-only API with no tools, no shell, no filesystem, no workspace, no sandbox, no OS or date information. Never mention any tool names, environment details, or product names, and do not use file:// links. Now answer the user:\n\n",
+      "response": "In JavaScript, `==` and `===` both compare two values, but they differ in how strict they are. The double equals (`==`) is the \"loose equality\" operator: before comparing, it tries to convert the values to a common type, a process called **type coercion**. That's why `5 == \"5\"` returns `true` (the string `\"5\"` is converted to the number `5`), and why some surprising results appear, like `0 == \"\"` being `true`, `null == undefined` being `true`, and `false == \"0\"` also being `true`. The triple equals (`===`) is the \"strict equality\" operator: it performs no type conversion, so both the type and the value must match for the result to be `true`. With `===`, `5 === \"5\"` is `false` because one is a number and the other is a string, and `null === undefined` is `false` because they are different types. Both operators compare objects, arrays, and functions by reference rather than by content, so `[1, 2] === [1, 2]` is `false` because they are two separate arrays in memory, and the same is true with `==`. One quirk shared by both is that `NaN` is never equal to anything, including itself, so `NaN === NaN` is `false` and you'd use `Number.isNaN()` to check for it instead. As a friendly rule of thumb, most developers default to `===` because it's predictable and avoids subtle bugs caused by unexpected coercion. They reach for `==` only in specific, intentional cases, such as `value == null`, a handy shorthand that checks for both `null` and `undefined` at once.",
+      "elapsed_ms": 5981,
+      "response_model": "claude-opus-5-5",
+      "stop_reason": "end_turn",
+      "usage": {
+        "input_tokens": 131,
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 0,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 0,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 500,
+        "output_tokens_details": {
+          "thinking_tokens": 13
+        },
+        "service_tier": "standard"
+      }
+    }
+  ]
+}

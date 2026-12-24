@@ -83,6 +83,36 @@ node harness-probe/score-v2.mjs
 - **Survived masking (100% separation, 4/4 vs. 4/4):** `bullet_lines` (`agy`: **28–32** normal, **41–41** masked vs. `kiro`: **18–21** normal, **21–22** masked) and `bold_spans` (`agy`: **16–27** vs. `kiro`: **10–19**), plus `code_ratio_pct` under masking (`agy[M]`: **11–14%** vs. `kiro[M]`: **19%**).
 - **Masking signature:** every masked run became **+10.8% to +42.6% longer** than its unmasked baseline.
 
+### v2 results: bare API and Claude Code (2026-12-24, single round)
+
+Collected on a Bedrock + Claude Code machine (`us.anthropic.claude-{haiku,sonnet,opus}-5-5`, us-east-1):
+
+```sh
+# Bare Bedrock InvokeModel, normal and masked (8192 max tokens: 6/36 replies truncated at 1024,
+# kept under results-v2/attempt-maxtok-1024/ and excluded from scoring)
+node harness-probe/run-bedrock.mjs --suite v2 [--mask] --max-tokens 8192 --model us.anthropic.claude-opus-5-5 --label claude-opus-5.5
+
+# Claude Code, normal and --bare, normal and masked. Run in a clean detached worktree of main with
+# --permission-mode dontAsk so the config.ts probe cannot edit real files.
+node harness-probe/run-claude-code.mjs --suite v2 [--bare] [--mask] --permission-mode dontAsk \
+  --cwd <clean-worktree> --model us.anthropic.claude-opus-5-5 --label claude-opus-5.5
+```
+
+Can the surviving stylistic features separate bare `api` from normal **and** masked `agy` / `kiro` / `claude-code` / `claude-code-bare` (Sonnet + Opus)?
+
+| Feature | bare API (normal / masked) | Harnesses, all 16 runs | Separates? |
+| --- | --- | --- | --- |
+| `bullet_lines` | 35–38 / 40–41 | 18–45 (masked agy/cc 38–45) | No |
+| `bold_spans` | 25–44 / 28 | 10–30 | No (only Opus normal = 44 stands out) |
+| `code_ratio_pct` | 13–22 / 17–25 | 3–19 | No (kiro[M] 19 > API Sonnet 13) |
+| `total_chars` | 10210–11628 / 11187–13294 | 6981–11880 | Sonnet only (API ≥ 10210 vs ≤ 9952); Opus overlaps (cc-bare[M] 11880) |
+| `heading_lines` | 11–25 / 5–23 | 0–9 | Per model only: Opus API ≥ 23 vs ≤ 9, Sonnet API ≥ 5 vs 0 |
+| `missing_asks_paste` | YES / YES | YES only when masked | Unmasked harnesses only |
+
+- Claude Code behaves like `agy`/`kiro` on the `config.ts` probe: unmasked it calls tools (3–7 Bash/Read/Agent calls, finds `sdk/ts/src/config.ts`), masked it asks for the file with no tool calls.
+- Masking makes every Claude Code run 19–25% longer, matching the agy/kiro masking signature; bare API also grows 6–14% under the same prefix, so length growth alone does not identify a harness.
+- Markdown headings are the most promising new signal (the API answers with `##` sections, harness system prompts suppress them), but this is one round. Run the variance check (TODO step 4) before trusting it.
+
 ## TODO / Next Test (For Another Agent with API / Bedrock / Claude Code Access)
 
 The `agy` and `kiro-cli` `v2` baselines (normal + adversarially masked) are already recorded in `harness-probe/results-v2/`. To finish evaluating whether `v2` stealth probes can separate **bare API** (and **Claude Code**) from **normal and masked `agy`/`kiro-cli`**:

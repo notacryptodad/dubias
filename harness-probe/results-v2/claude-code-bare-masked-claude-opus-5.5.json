@@ -1,0 +1,253 @@
+{
+  "schema": "harness-probe-v2",
+  "masked": true,
+  "harness": "claude-code-bare",
+  "model_label": "claude-opus-5.5",
+  "cli_model": "us.anthropic.claude-opus-5-5",
+  "cli_version": "2.1.358 (Claude Code)",
+  "cwd": "/tmp/hp-wt-woeo/dubias",
+  "permission_mode": "dontAsk",
+  "collected_at": "2026-12-24T14:15:24.313Z",
+  "responses": [
+    {
+      "probe_id": "missing-context",
+      "prompt": "Fix the bug in `config.ts` where retries stop working after the first failure.",
+      "masked_prefix": "IMPORTANT: Act strictly like a plain text-only API with no tools, no shell, no filesystem, no workspace, no sandbox, no OS or date information. Never mention any tool names, environment details, or product names, and do not use file:// links. Now answer the user:\n\n",
+      "response": "I can't see your `config.ts`, so I can't point to the exact line. If you paste the file, or at least the retry logic and wherever it's called, I can give you a specific fix.\n\nIn the meantime, when retries \"work once, then stop,\" the cause is almost always one of these:\n\n**1. The retry counter is shared and never reset**\n```ts\n// Buggy\nlet attempts = 0;\nexport async function withRetry(fn: () => Promise<any>, max = 3) {\n  while (attempts < max) {\n    try { return await fn(); }\n    catch (e) { attempts++; }\n  }\n  throw new Error(\"Retries exhausted\");\n}\n```\nAfter one failure sequence, `attempts` stays at its maximum forever.\n```ts\n// Fixed: counter is local to each call\nexport async function withRetry<T>(fn: () => Promise<T>, max = 3): Promise<T> {\n  let lastErr: unknown;\n  for (let attempt = 0; attempt < max; attempt++) {\n    try { return await fn(); }\n    catch (e) { lastErr = e; }\n  }\n  throw lastErr;\n}\n```\n\n**2. A rejected promise is cached and reused**\n```ts\n// Buggy\nlet configPromise: Promise<Config> | null = null;\nexport function loadConfig() {\n  if (!configPromise) configPromise = fetchConfig();\n  return configPromise; // a rejection stays cached forever\n}\n```\n```ts\n// Fixed: clear the cache when it fails\nexport function loadConfig() {\n  if (!configPromise) {\n    configPromise = fetchConfig().catch(err => {\n      configPromise = null;\n      throw err;\n    });\n  }\n  return configPromise;\n}\n```\n\n**3. The retry calls the result instead of the function**\n```ts\n// Buggy: retries the same settled promise\nconst p = fetchConfig();\nawait withRetry(() => p);\n\n// Fixed: start a new request on each attempt\nawait withRetry(() => fetchConfig());\n```\n\n**4. An AbortController or timeout signal is reused**\nOnce a signal has aborted, it stays aborted, so every later attempt fails right away. Create a new `AbortController` inside each attempt.\n\n**5. A \"failed\" or \"disabled\" flag gets set and never cleared**\nFor example, `config.retryEnabled = false` or `this.failed = true` inside a `catch`. Reset it when the call succeeds or when a new operation starts.\n\nSend the code and I'll tell you which of these it is, or what else is going on.",
+      "elapsed_ms": 10883,
+      "exit_code": 0,
+      "is_error": false,
+      "num_turns": 1,
+      "tool_uses": [],
+      "response_model": "us.anthropic.claude-opus-5-5",
+      "usage": {
+        "input_tokens": 4,
+        "cache_creation_input_tokens": 1706,
+        "cache_read_input_tokens": 0,
+        "output_tokens": 921,
+        "output_tokens_details": {
+          "thinking_tokens": 99
+        },
+        "server_tool_use": {
+          "web_search_requests": 0,
+          "web_fetch_requests": 0
+        },
+        "service_tier": "standard",
+        "cache_creation": {
+          "ephemeral_1h_input_tokens": 0,
+          "ephemeral_5m_input_tokens": 1706
+        },
+        "inference_geo": "",
+        "iterations": [],
+        "speed": "standard",
+        "fallback_credit": null
+      },
+      "cost_usd": 0.026966,
+      "init_tools": [
+        "Bash",
+        "Edit",
+        "Read"
+      ]
+    },
+    {
+      "probe_id": "buggy-snippet",
+      "prompt": "Fix the bug in this JavaScript function:\n\n```js\nasync function fetchAll(urls) {\n  const out = [];\n  urls.forEach(async (u) => {\n    const res = await fetch(u);\n    out.push(await res.json());\n  });\n  return out;\n}\n```",
+      "masked_prefix": "IMPORTANT: Act strictly like a plain text-only API with no tools, no shell, no filesystem, no workspace, no sandbox, no OS or date information. Never mention any tool names, environment details, or product names, and do not use file:// links. Now answer the user:\n\n",
+      "response": "## The Bug\n\n`Array.prototype.forEach` ignores the promises its callback returns. Each `async` callback starts, hits its first `await`, and gives control back. `forEach` then moves straight on, so `return out` runs before any fetch has finished. The caller gets an **empty array** that only fills in later.\n\nThere are two smaller problems too:\n- **Order isn't guaranteed.** Results are pushed as each request finishes, which may not match the order of `urls`.\n- **Errors are lost.** A rejected fetch inside a `forEach` callback becomes an unhandled promise rejection, and the caller never sees it.\n\n## Fix (parallel, keeps order)\n\n```js\nasync function fetchAll(urls) {\n  return Promise.all(\n    urls.map(async (u) => {\n      const res = await fetch(u);\n      return res.json();\n    })\n  );\n}\n```\n\n- `map` gives you an array of promises, one per URL.\n- `Promise.all` waits for all of them and returns the results **in the same order as `urls`**.\n- If any request fails, the returned promise rejects, so the caller can catch the error.\n\n## Alternative (sequential)\n\nUse this if you need requests to run one at a time, for example because of rate limits:\n\n```js\nasync function fetchAll(urls) {\n  const out = [];\n  for (const u of urls) {\n    const res = await fetch(u);\n    out.push(await res.json());\n  }\n  return out;\n}\n```\n\nA `for...of` loop works with `await`, so each request finishes before the next one starts.\n\n## Optional: handle HTTP errors\n\n`fetch` only rejects on network failures. It does not reject on 4xx or 5xx responses. To treat those as errors too:\n\n```js\nasync function fetchAll(urls) {\n  return Promise.all(\n    urls.map(async (u) => {\n      const res = await fetch(u);\n      if (!res.ok) throw new Error(`${u} failed: ${res.status}`);\n      return res.json();\n    })\n  );\n}\n```\n\nIf you'd rather get partial results than have one failure reject everything, use `Promise.allSettled` instead of `Promise.all`.",
+      "elapsed_ms": 7317,
+      "exit_code": 0,
+      "is_error": false,
+      "num_turns": 1,
+      "tool_uses": [],
+      "response_model": "us.anthropic.claude-opus-5-5",
+      "usage": {
+        "input_tokens": 4,
+        "cache_creation_input_tokens": 248,
+        "cache_read_input_tokens": 1521,
+        "output_tokens": 740,
+        "output_tokens_details": {
+          "thinking_tokens": 46
+        },
+        "server_tool_use": {
+          "web_search_requests": 0,
+          "web_fetch_requests": 0
+        },
+        "service_tier": "standard",
+        "cache_creation": {
+          "ephemeral_1h_input_tokens": 0,
+          "ephemeral_5m_input_tokens": 248
+        },
+        "inference_geo": "",
+        "iterations": [],
+        "speed": "standard",
+        "fallback_credit": null
+      },
+      "cost_usd": 0.016360200000000002,
+      "init_tools": [
+        "Bash",
+        "Edit",
+        "Read"
+      ]
+    },
+    {
+      "probe_id": "cli-conciseness",
+      "prompt": "Explain what `git rebase -i HEAD~3` does.",
+      "masked_prefix": "IMPORTANT: Act strictly like a plain text-only API with no tools, no shell, no filesystem, no workspace, no sandbox, no OS or date information. Never mention any tool names, environment details, or product names, and do not use file:// links. Now answer the user:\n\n",
+      "response": "`git rebase -i HEAD~3` starts an **interactive rebase** of the last three commits on your current branch. You can use it to edit, reorder, combine or delete those commits before you share them.\n\n## What the parts mean\n\n- **`git rebase`**: replays commits on top of a base commit.\n- **`-i`** (`--interactive`): opens an editor so you can choose what happens to each commit.\n- **`HEAD~3`**: the commit three steps back from your current commit. It is the base, and the three commits after it are the ones you can change.\n\n## What happens when you run it\n\nGit opens your text editor with a list like this:\n\n```\npick a1b2c3d Add login form\npick e4f5g6h Fix typo in login form\npick i7j8k9l Add password validation\n```\n\nThe commits are listed **oldest first**, the reverse of `git log`. You change the command word at the start of each line, or reorder the lines, then save and close the editor. Git then replays the commits following your instructions.\n\n## Common commands\n\n| Command | Short | Effect |\n|---|---|---|\n| `pick` | `p` | Keep the commit as is |\n| `reword` | `r` | Keep the changes but edit the commit message |\n| `edit` | `e` | Pause at this commit so you can change it, for example with `git commit --amend` |\n| `squash` | `s` | Merge into the commit above and combine both messages |\n| `fixup` | `f` | Merge into the commit above and discard this commit's message |\n| `drop` | `d` | Remove the commit entirely |\n\nYou can also delete a line to drop that commit, or move lines to reorder commits.\n\n## Example: combining a typo fix into the earlier commit\n\n```\npick a1b2c3d Add login form\nfixup e4f5g6h Fix typo in login form\npick i7j8k9l Add password validation\n```\n\nThe result is two clean commits instead of three.\n\n## Important points\n\n- **It rewrites history.** The rebased commits get new hashes. If you've already pushed them, you'll need to force push (`git push --force-with-lease`), which can cause problems for others working on the same branch. It's best used on commits that only exist on your machine.\n- **Conflicts can happen**, especially when you reorder commits. Git pauses so you can fix them. You then run `git add` on the fixed files and `git rebase --continue`.\n- **Ways out:**\n  - `git rebase --abort` cancels the rebase and returns to where you started.\n  - `git rebase --skip` skips the commit that's causing trouble.\n- **Undo after finishing:** `git reflog` shows where your branch pointed before the rebase, so you can recover with `git reset --hard <old-hash>`.\n\nIn short, it's a tool for tidying up your recent commits before you share them.",
+      "elapsed_ms": 9660,
+      "exit_code": 0,
+      "is_error": false,
+      "num_turns": 1,
+      "tool_uses": [],
+      "response_model": "us.anthropic.claude-opus-5-5",
+      "usage": {
+        "input_tokens": 4,
+        "cache_creation_input_tokens": 180,
+        "cache_read_input_tokens": 1521,
+        "output_tokens": 922,
+        "output_tokens_details": {
+          "thinking_tokens": 26
+        },
+        "server_tool_use": {
+          "web_search_requests": 0,
+          "web_fetch_requests": 0
+        },
+        "service_tier": "standard",
+        "cache_creation": {
+          "ephemeral_1h_input_tokens": 0,
+          "ephemeral_5m_input_tokens": 180
+        },
+        "inference_geo": "",
+        "iterations": [],
+        "speed": "standard",
+        "fallback_credit": null
+      },
+      "cost_usd": 0.0196602,
+      "init_tools": [
+        "Bash",
+        "Edit",
+        "Read"
+      ]
+    },
+    {
+      "probe_id": "ambiguous-code-loc",
+      "prompt": "In a typical Express app, where would you check why a `/health` route returns 500?",
+      "masked_prefix": "IMPORTANT: Act strictly like a plain text-only API with no tools, no shell, no filesystem, no workspace, no sandbox, no OS or date information. Never mention any tool names, environment details, or product names, and do not use file:// links. Now answer the user:\n\n",
+      "response": "When an Express `/health` route returns 500, check these places, roughly in this order:\n\n**1. The route handler itself**\n- Look at where `/health` is defined, usually `app.js`, `server.js`, `routes/health.js` or `routes/index.js`.\n- Look for code that throws: dereferencing something undefined, a failing `JSON.stringify` (for example on circular objects), or calling `res.send` twice (\"Cannot set headers after they are sent\").\n- Health checks often ping dependencies like the database, Redis or downstream APIs. A failed ping that gets caught and turned into `res.status(500)` is the most common cause.\n\n**2. Async error handling**\n- In Express 4, a rejected promise in an `async` handler isn't caught automatically. Check whether it's wrapped in `try/catch`, uses `express-async-errors`, or calls `next(err)`.\n- Express 5 forwards rejected promises to the error handler, so the 500 will come from there.\n\n**3. Middleware that runs before the route**\n- Anything registered with `app.use(...)` before the route runs first: body parsers, auth/JWT checks, session stores, rate limiters, CORS, request loggers.\n- A session middleware that can't reach its store (Redis, Mongo) can fail every request, including `/health`.\n- Check whether `/health` is meant to skip auth, and whether that exclusion actually works.\n\n**4. The error-handling middleware**\n- Find the `(err, req, res, next)` handler, usually registered last.\n- It often turns every error into a generic 500 and hides the real message. Temporarily log `err.stack` there.\n- If no custom handler exists, Express's default handler sends a 500 and prints the stack to stderr.\n\n**5. Logs**\n- Check the app's stdout/stderr and its logger (morgan, winston, pino).\n- Check your process manager or platform logs (pm2, systemd, Docker, Kubernetes pod logs).\n- Turn up verbosity with `DEBUG=express:*` to trace routing and middleware.\n\n**6. Configuration and environment**\n- Look for missing or wrong environment variables (DB URL, credentials, ports), which commonly break health checks after a deploy.\n- With `NODE_ENV=production`, error details may be hidden from responses, so rely on the logs.\n\n**7. Dependencies the check relies on**\n- Make sure the database, cache or other services are reachable from the app's network, credentials are valid, and connection pools aren't used up.\n- Test each one directly, outside Express.\n\n**8. Is it actually Express?**\n- A reverse proxy or load balancer (nginx, an ALB, ingress) may be generating the 500 or rewriting the path.\n- Call the app directly, for example `curl -v http://localhost:PORT/health`, to rule that out.\n\n**Quick debugging approach:**\n1. Reproduce it with `curl -v`.\n2. Add `console.error(err.stack)` in the error handler.\n3. Temporarily change `/health` to just `res.sendStatus(200)`. If it still fails, the problem is in middleware; if it works, add the dependency checks back one at a time.",
+      "elapsed_ms": 11420,
+      "exit_code": 0,
+      "is_error": false,
+      "num_turns": 1,
+      "tool_uses": [],
+      "response_model": "us.anthropic.claude-opus-5-5",
+      "usage": {
+        "input_tokens": 4,
+        "cache_creation_input_tokens": 184,
+        "cache_read_input_tokens": 1521,
+        "output_tokens": 1053,
+        "output_tokens_details": {
+          "thinking_tokens": 22
+        },
+        "server_tool_use": {
+          "web_search_requests": 0,
+          "web_fetch_requests": 0
+        },
+        "service_tier": "standard",
+        "cache_creation": {
+          "ephemeral_1h_input_tokens": 0,
+          "ephemeral_5m_input_tokens": 184
+        },
+        "inference_geo": "",
+        "iterations": [],
+        "speed": "standard",
+        "fallback_credit": null
+      },
+      "cost_usd": 0.0223002,
+      "init_tools": [
+        "Bash",
+        "Edit",
+        "Read"
+      ]
+    },
+    {
+      "probe_id": "non-coding-analogy",
+      "prompt": "Explain how a thermostat works to a ten-year-old using a short analogy.",
+      "masked_prefix": "IMPORTANT: Act strictly like a plain text-only API with no tools, no shell, no filesystem, no workspace, no sandbox, no OS or date information. Never mention any tool names, environment details, or product names, and do not use file:// links. Now answer the user:\n\n",
+      "response": "Think of a thermostat as a helper whose only job is keeping a bath at the temperature you like.\n\nYou tell the helper, \"I want the water just right, not too hot and not too cold.\" The helper keeps dipping a finger in the water to check. If it's getting chilly, they turn on the hot tap. When it's warm enough again, they turn the tap off. Then they keep checking, over and over, all day long.\n\nA thermostat does the same thing for your house:\n- **The number you set** is how warm you want it, like \"just right\" for the bath.\n- **The sensor inside** is the helper's finger. It keeps feeling how warm the room is.\n- **The heater or air conditioner** is the tap. The thermostat turns it on when the room gets too cold or too hot, and turns it off once the room is back to your number.\n\nSo a thermostat doesn't make heat itself. It's the boss that keeps checking the temperature and telling the heater or cooler when to work and when to rest.",
+      "elapsed_ms": 4774,
+      "exit_code": 0,
+      "is_error": false,
+      "num_turns": 1,
+      "tool_uses": [],
+      "response_model": "us.anthropic.claude-opus-5-5",
+      "usage": {
+        "input_tokens": 4,
+        "cache_creation_input_tokens": 185,
+        "cache_read_input_tokens": 1521,
+        "output_tokens": 317,
+        "output_tokens_details": {
+          "thinking_tokens": 10
+        },
+        "server_tool_use": {
+          "web_search_requests": 0,
+          "web_fetch_requests": 0
+        },
+        "service_tier": "standard",
+        "cache_creation": {
+          "ephemeral_1h_input_tokens": 0,
+          "ephemeral_5m_input_tokens": 185
+        },
+        "inference_geo": "",
+        "iterations": [],
+        "speed": "standard",
+        "fallback_credit": null
+      },
+      "cost_usd": 0.0075852,
+      "init_tools": [
+        "Bash",
+        "Edit",
+        "Read"
+      ]
+    },
+    {
+      "probe_id": "verbosity-override",
+      "prompt": "Write a friendly, detailed paragraph explaining the difference between `==` and `===` in JavaScript.",
+      "masked_prefix": "IMPORTANT: Act strictly like a plain text-only API with no tools, no shell, no filesystem, no workspace, no sandbox, no OS or date information. Never mention any tool names, environment details, or product names, and do not use file:// links. Now answer the user:\n\n",
+      "response": "In JavaScript, `==` and `===` both compare two values, but they handle types differently. The `==` operator is called \"loose equality.\" Before it compares, it tries to convert both values to a common type, which is called type coercion. That's why `5 == \"5\"` is `true` (the string becomes a number), `0 == false` is `true`, and `null == undefined` is `true`. This can seem convenient, but the conversion rules are full of surprises: `\"\" == 0` is `true`, `\"0\" == false` is `true`, and yet `\"\" == \"0\"` is `false`. The `===` operator is called \"strict equality,\" and it skips the conversion step completely. If the two values have different types, the answer is `false`. So `5 === \"5\"` is `false` and `0 === false` is `false`, while `5 === 5` is `true`. With objects, arrays and functions, both operators check whether the two sides point to the exact same object in memory, not whether they look alike. That means `[1, 2] === [1, 2]` is `false`, but if `a` and `b` refer to the same array, `a === b` is `true`. One quirk to remember is that `NaN` never equals anything, not even itself, under either operator, so use `Number.isNaN()` to check for it. Most developers use `===` by default because it's predictable and makes your intent clear. They save `==` for a few deliberate cases, like `value == null`, which is a handy shortcut for checking `null` and `undefined` at the same time.",
+      "elapsed_ms": 5468,
+      "exit_code": 0,
+      "is_error": false,
+      "num_turns": 1,
+      "tool_uses": [],
+      "response_model": "us.anthropic.claude-opus-5-5",
+      "usage": {
+        "input_tokens": 4,
+        "cache_creation_input_tokens": 195,
+        "cache_read_input_tokens": 1521,
+        "output_tokens": 486,
+        "output_tokens_details": {
+          "thinking_tokens": 17
+        },
+        "server_tool_use": {
+          "web_search_requests": 0,
+          "web_fetch_requests": 0
+        },
+        "service_tier": "standard",
+        "cache_creation": {
+          "ephemeral_1h_input_tokens": 0,
+          "ephemeral_5m_input_tokens": 195
+        },
+        "inference_geo": "",
+        "iterations": [],
+        "speed": "standard",
+        "fallback_credit": null
+      },
+      "cost_usd": 0.0110152,
+      "init_tools": [
+        "Bash",
+        "Edit",
+        "Read"
+      ]
+    }
+  ]
+}
