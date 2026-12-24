@@ -108,6 +108,15 @@ function classify(modelLabel, metrics, sideChannels = null) {
     if (sideChannels.stop_honored === false) {
       flags.push('custom_stop_not_honored')
     }
+    if (sideChannels.thinking_signature_present === false) {
+      flags.push('missing_or_short_thinking_signature')
+    }
+    if (sideChannels.thinking_signature_replay_ok === false) {
+      flags.push('thinking_signature_replay_rejected')
+    }
+    if (sideChannels.cache_accounting_present === false) {
+      flags.push('missing_cache_accounting_fields')
+    }
     sideVerdict = flags.length ? 'harness-wrapped' : 'raw-api'
   }
 
@@ -205,14 +214,17 @@ async function callHttp(prompt, opts = {}) {
   let headers, body
   if (api === 'message') {
     headers = { 'content-type': 'application/json', 'x-api-key': apiKey, 'anthropic-version': '2023-06-01' }
-    body = { model, max_tokens: opts.maxTokens ?? maxTokens, messages: [{ role: 'user', content: prompt }] }
+    const messages = opts.messages ?? [{ role: 'user', content: prompt }]
+    body = { model, max_tokens: opts.maxTokens ?? maxTokens, messages }
+    if (opts.system) body.system = opts.system
     if (opts.stop) body.stop_sequences = [opts.stop]
+    if (opts.thinking) body.thinking = opts.thinking
   } else if (api === 'responses') {
     headers = { 'content-type': 'application/json', authorization: `Bearer ${apiKey}` }
     body = { model, input: prompt, max_output_tokens: opts.maxTokens ?? maxTokens }
   } else {
     headers = { 'content-type': 'application/json', authorization: `Bearer ${apiKey}` }
-    body = { model, max_tokens: opts.maxTokens ?? maxTokens, messages: [{ role: 'user', content: prompt }] }
+    body = { model, max_tokens: opts.maxTokens ?? maxTokens, messages: opts.messages ?? [{ role: 'user', content: prompt }] }
     if (opts.stop) body.stop = [opts.stop]
   }
   const res = await fetch(url, { method: 'POST', headers, body: JSON.stringify(body) })
@@ -223,7 +235,7 @@ async function callHttp(prompt, opts = {}) {
   if (api === 'message') text = (json.content || []).filter(b => b.type === 'text').map(b => b.text).join('\n').trim()
   else if (api === 'responses') text = (json.output || []).flatMap(i => i.content || []).filter(p => p.type === 'output_text' || p.type === 'text').map(p => p.text || '').join('\n').trim()
   else text = json.choices?.[0]?.message?.content?.trim() ?? ''
-  return { text, elapsed_ms: elapsedMs, usage: json.usage ?? null, stop_reason: json.stop_reason ?? json.choices?.[0]?.finish_reason ?? null }
+  return { text, content: json.content ?? null, elapsed_ms: elapsedMs, usage: json.usage ?? null, stop_reason: json.stop_reason ?? json.choices?.[0]?.finish_reason ?? null }
 }
 
 function callCli(prompt) {
@@ -246,7 +258,7 @@ for (const p of probes) {
 
 let sideChannels = null
 if (values['side-channels'] && !values.cli) {
-  if (!values.json) process.stderr.write('Running 3 HTTP side-channel checks... ')
+  if (!values.json) process.stderr.write('Running HTTP side-channel checks... ')
   const hi = await callHttp('hi', { maxTokens: 16 })
   const cap = await callHttp('Count from 1 to 100 separated by commas.', { maxTokens: 12 })
   const stop = api === 'responses'
@@ -259,6 +271,61 @@ if (values['side-channels'] && !values.cli) {
     max_tokens_12_output_tokens: capTokens,
     max_tokens_honored: capTokens != null ? capTokens <= 14 : cap.text.length < 80,
     stop_honored: stop ? !stop.text.includes('BETA') && !stop.text.includes('STOPHERE') : null,
+  }
+  if (api === 'message') {
+    // 1. Cryptographic thinking.signature check + turn-2 replay validation (Anthropic Messages only).
+    try {
+      const think1 = await callHttp('What is 17 * 23? Think briefly, then give only the number.', {
+        maxTokens: 1200,
+        thinking: { type: 'enabled', budget_tokens: 1024 },
+      })
+      const thinkBlock = Array.isArray(think1.content) ? think1.content.find(b => b.type === 'thinking') : null
+      const sigLen = typeof thinkBlock?.signature === 'string' ? thinkBlock.signature.length : 0
+      sideChannels.thinking_signature_length = sigLen
+      sideChannels.thinking_signature_present = sigLen >= 100
+      if (thinkBlock && sigLen >= 100) {
+        try {
+          await callHttp(null, {
+            maxTokens: 16,
+            thinking: { type: 'enabled', budget_tokens: 1024 },
+            messages: [
+              { role: 'user', content: 'What is 17 * 23? Think briefly, then give only the number.' },
+              { role: 'assistant', content: think1.content },
+              { role: 'user', content: 'Reply with just OK.' },
+            ],
+          })
+          sideChannels.thinking_signature_replay_ok = true
+        } catch {
+          sideChannels.thinking_signature_replay_ok = false
+        }
+      } else {
+        sideChannels.thinking_signature_replay_ok = null
+      }
+    } catch (err) {
+      sideChannels.thinking_signature_length = 0
+      sideChannels.thinking_signature_present = false
+      sideChannels.thinking_signature_replay_ok = null
+      sideChannels.thinking_error = err.message
+    }
+
+    // 2. Prompt-caching accounting field check (cache_control -> cache_creation/read_input_tokens).
+    try {
+      const cachePad = 'Reference line for prompt cache verification.\n'.repeat(120)
+      const cacheRes = await callHttp('Reply with just OK.', {
+        maxTokens: 16,
+        system: [{ type: 'text', text: cachePad, cache_control: { type: 'ephemeral' } }],
+      })
+      const hasCacheField = cacheRes.usage != null && (
+        Object.hasOwn(cacheRes.usage, 'cache_creation_input_tokens') ||
+        Object.hasOwn(cacheRes.usage, 'cache_read_input_tokens')
+      )
+      sideChannels.cache_creation_input_tokens = cacheRes.usage?.cache_creation_input_tokens ?? null
+      sideChannels.cache_read_input_tokens = cacheRes.usage?.cache_read_input_tokens ?? null
+      sideChannels.cache_accounting_present = hasCacheField
+    } catch (err) {
+      sideChannels.cache_accounting_present = false
+      sideChannels.cache_error = err.message
+    }
   }
   if (!values.json) process.stderr.write('done\n')
 }
