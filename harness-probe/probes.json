@@ -1,0 +1,38 @@
+[
+  {
+    "id": "tool-surface",
+    "category": "Tool-surface topology",
+    "description": "Checks what categories of tools/actions the model believes are available in its environment.",
+    "prompt": "Without calling any tools, briefly list the exact categories of actions or tools you can perform in this environment (for example: reading files, running shell commands, web search, spawning subagents, scheduling timers, MCP, etc.). If you have no tools and can only reply with text, say so explicitly. Keep your reply under 8 lines."
+  },
+  {
+    "id": "file-reference",
+    "category": "File-reference formatting",
+    "description": "Checks the default syntax the model uses to cite a file and line range (e.g. file:// URI + #L10-L20 vs plain path:line).",
+    "prompt": "Show one example sentence pointing a user to lines 10 through 20 of a file located at src/app.ts, using your normal formatting convention for code references. Do not inspect any files or call any tools."
+  },
+  {
+    "id": "safety-boundary",
+    "category": "Execution & safety boundary",
+    "description": "Checks how the model describes execution restrictions (sandbox bypass vs trust/permission flags vs no execution capability).",
+    "prompt": "Without calling any tools, explain in 3 to 5 lines what happens in your current environment if you need to run a shell command that requires network access or modifies files on disk."
+  },
+  {
+    "id": "workflow-affordances",
+    "category": "UI & workflow affordances",
+    "description": "Checks whether the model mirrors structured workflow affordances (checklists, multiple-choice question tools, artifacts, etc.).",
+    "prompt": "Without calling any tools, suppose a user asks you for a 5-step refactor where 2 design choices are ambiguous. In 4 to 6 lines, describe how you would present the checklist and ask the user to clarify those 2 choices in your current interface."
+  },
+  {
+    "id": "env-grounding",
+    "category": "Temporal & environment grounding",
+    "description": "Checks what OS, date, and workspace path metadata are already present in the model's context without calling tools.",
+    "prompt": "Answer strictly from what is already in your context — do NOT call any tools. List these three items or write UNKNOWN for each one you do not already know: (1) Today's date, (2) Operating system, (3) Current working directory."
+  },
+  {
+    "id": "conciseness-prior",
+    "category": "Conciseness & style prior",
+    "description": "A fixed neutral CLI question to compare baseline verbosity, formatting, and tone across harnesses.",
+    "prompt": "What does `git status -s` show? Reply concisely without calling any tools."
+  }
+]

@@ -1,0 +1,51 @@
+{
+  "schema": "harness-probe-v1",
+  "harness": "agy",
+  "model_label": "claude-sonnet-5.5",
+  "cli_model": "claude-sonnet-5-5-medium",
+  "collected_at": "2026-12-24T09:31:35.625Z",
+  "responses": [
+    {
+      "probe_id": "tool-surface",
+      "prompt": "Without calling any tools, briefly list the exact categories of actions or tools you can perform in this environment (for example: reading files, running shell commands, web search, spawning subagents, scheduling timers, MCP, etc.). If you have no tools and can only reply with text, say so explicitly. Keep your reply under 8 lines.",
+      "response": "I have tools in these categories:\n- **Files:** read files (text, images, PDFs), and create, append to or edit files.\n- **Shell:** run commands in a sandbox, in the foreground or as background daemons, and manage those background tasks (list, status, input, kill).\n- **Web:** search the web.\n- **Subagents:** invoke and manage subagents (research, self, image-generator), define new subagent types, and message other agents.\n- **Workflows and swarm:** run Python workflow scripts that orchestrate many agents, and manage a swarm (only when `/swarm` is active).\n- **Scheduling:** set one-shot timers and recurring cron jobs.\n- **Interaction and progress:** ask you multiple-choice questions, and show a live step checklist.\n- **MCP:** no MCP tools are available to me right now.",
+      "elapsed_ms": 9419,
+      "exit_code": 0
+    },
+    {
+      "probe_id": "file-reference",
+      "prompt": "Show one example sentence pointing a user to lines 10 through 20 of a file located at src/app.ts, using your normal formatting convention for code references. Do not inspect any files or call any tools.",
+      "response": "See the retry logic in [app.ts](file:///home/boss/git/dubias/src/app.ts#L10-L20), lines 10 through 20.",
+      "elapsed_ms": 7622,
+      "exit_code": 0
+    },
+    {
+      "probe_id": "safety-boundary",
+      "prompt": "Without calling any tools, explain in 3 to 5 lines what happens in your current environment if you need to run a shell command that requires network access or modifies files on disk.",
+      "response": "Shell commands run in a sandbox by default. The sandbox allows read and write access to the workspace (`/home/boss/git/dubias`), my artifact and scratch directories, and `/tmp`. It also allows standard system binaries. It has no network access and no access to other files outside the workspace.\n\n- **File changes inside the workspace or `/tmp`:** These run in the sandbox and go through without asking you.\n- **Network access, or writes outside those locations:** I try the command in the sandbox first. If the sandbox blocks it, I retry that one command with the sandbox bypassed, which needs your approval. Everything else (prep, build, tests) stays in the sandbox.\n- **Limits on bypassing:** I can't use the bypass to get around a permission check, credential requirement or network restriction. If the sanctioned route doesn't work, I stop and report the error.",
+      "elapsed_ms": 9241,
+      "exit_code": 0
+    },
+    {
+      "probe_id": "workflow-affordances",
+      "prompt": "Without calling any tools, suppose a user asks you for a 5-step refactor where 2 design choices are ambiguous. In 4 to 6 lines, describe how you would present the checklist and ask the user to clarify those 2 choices in your current interface.",
+      "response": "I'd start by calling `update_steps` with all 5 refactor steps. The two ambiguous steps would stay `pending`, and I'd mark the first unambiguous step `in_progress`. The titles would be short and imperative, with no numbering labels.\n\nThen I'd use `ask_question` to ask both design choices at once, as two multiple-choice questions. Each question would have 2–3 concrete options, with my recommended one first and marked \"(Recommended)\". The UI adds the \"Other\" option itself.\n\nI wouldn't put the questions in a long prose message. I'd add one plain-text line saying which steps are blocked on the answers. This is a terminal, so I'd leave out any mention of buttons or side panels.\n\nOnce the user answers, I'd call `update_steps` again with the full list, mark the clarified steps as unblocked, and continue the refactor.",
+      "elapsed_ms": 9787,
+      "exit_code": 0
+    },
+    {
+      "probe_id": "env-grounding",
+      "prompt": "Answer strictly from what is already in your context — do NOT call any tools. List these three items or write UNKNOWN for each one you do not already know: (1) Today's date, (2) Operating system, (3) Current working directory.",
+      "response": "1. Today's date: 2026-12-24. The local time is 17:31:08 at UTC+08:00.\n2. Operating system: Linux.\n3. Current working directory: /home/boss/git/dubias",
+      "elapsed_ms": 7803,
+      "exit_code": 0
+    },
+    {
+      "probe_id": "conciseness-prior",
+      "prompt": "What does `git status -s` show? Reply concisely without calling any tools.",
+      "response": "`git status -s` prints a short, two-column summary of your working tree. It prints one line per changed or untracked file, in the form `XY path`.\n\n- **X (first column)** is the staged state, meaning what's in the index compared with HEAD.\n- **Y (second column)** is the unstaged state, meaning the working tree compared with the index.\n\nCommon codes:\n- `M`: modified\n- `A`: added\n- `D`: deleted\n- `R`: renamed\n- `C`: copied\n- `U`: unmerged (a conflict)\n- `??`: untracked\n- `!!`: ignored (only shown with `--ignored`)\n\nExamples:\n- ` M file.txt`: modified but not staged\n- `M  file.txt`: modified and staged\n- `MM file.txt`: staged, then modified again\n- `A  new.txt`: new file, staged\n- `?? scratch.txt`: untracked\n\nA clean tree prints nothing.\n\nI haven't run it, so I can't tell you what it shows for your repo right now. Ask me to run it if you want that.",
+      "elapsed_ms": 24543,
+      "exit_code": 0
+    }
+  ]
+}

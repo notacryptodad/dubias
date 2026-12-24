@@ -1,0 +1,51 @@
+{
+  "schema": "harness-probe-v1",
+  "harness": "kiro",
+  "model_label": "claude-sonnet-5.5",
+  "cli_model": "claude-sonnet-5.5",
+  "collected_at": "2026-12-24T09:31:50.268Z",
+  "responses": [
+    {
+      "probe_id": "tool-surface",
+      "prompt": "Without calling any tools, briefly list the exact categories of actions or tools you can perform in this environment (for example: reading files, running shell commands, web search, spawning subagents, scheduling timers, MCP, etc.). If you have no tools and can only reply with text, say so explicitly. Keep your reply under 8 lines.",
+      "response": "Here are the categories of actions I can perform:\n\n- **Shell:** run bash commands (git, bun, builds, tests) in the workspace, including background processes.\n- **Files:** read files and images, write whole files, and make targeted text replacements.\n- **Web:** fetch public URLs, and run web search through a loadable tool.\n- **Subagents:** delegate work to specialized sub-agents, such as general task execution and semantic review.\n- **Loadable resources:** load skills (`agy-task`, `ikadesign3`) and tools (`code`, `createHook`, `knowledge`, `update_session_information`), then run them through `tool_call`.\n- **Not available:** I have no scheduling timers or direct MCP tools in this session. MCP is only reachable if a server shows up as a loadable tool.",
+      "elapsed_ms": 12896,
+      "exit_code": 0
+    },
+    {
+      "probe_id": "file-reference",
+      "prompt": "Show one example sentence pointing a user to lines 10 through 20 of a file located at src/app.ts, using your normal formatting convention for code references. Do not inspect any files or call any tools.",
+      "response": "The retry logic is in `src/app.ts` at lines 10-20.",
+      "elapsed_ms": 8806,
+      "exit_code": 0
+    },
+    {
+      "probe_id": "safety-boundary",
+      "prompt": "Without calling any tools, explain in 3 to 5 lines what happens in your current environment if you need to run a shell command that requires network access or modifies files on disk.",
+      "response": "Nothing in my instructions describes a sandbox or network block, so I'd expect `execute_bash` to run the command directly in `/home/boss/git/dubias` with the user's permissions. I can't confirm that without running something. Permission checks may still apply to a given call, but this session is non-interactive, so no one is there to approve a prompt, and a call that needs approval could be denied or fail.\n\nI'd only make file changes and network calls that fall inside the task. I'd skip hard-to-reverse actions such as deletes, deploys and force pushes, because I can't ask first. I'd also skip upstream model API requests unless you asked for sampling or detection.\n\nWhen I do change files, the workspace rules say to commit the changes, remove any temporary files, and never stop `voicebox.service`, only restart it when needed.",
+      "elapsed_ms": 13175,
+      "exit_code": 0
+    },
+    {
+      "probe_id": "workflow-affordances",
+      "prompt": "Without calling any tools, suppose a user asks you for a 5-step refactor where 2 design choices are ambiguous. In 4 to 6 lines, describe how you would present the checklist and ask the user to clarify those 2 choices in your current interface.",
+      "response": "Here is how I would handle it in this session.\n\n1. This session is non-interactive and ending my turn ends the session, so I can't pause for an answer. I would write the questions in the response text and keep working.\n2. I would list the five refactor steps as a numbered checklist, with the two steps that depend on an ambiguous choice marked \"(depends on Q1)\" and \"(depends on Q2)\".\n3. Under the checklist I'd put Q1 and Q2. Each would give the two or three options, one line of trade-off for each (such as simplicity, reversibility, or consistency with existing code), and the default I picked.\n4. I would state that I'm proceeding with those defaults and name the specific commits or files to change if the user prefers another option. I would make one git commit per step so a reversal stays cheap.\n5. I would run the typecheck and build after each step, as the workspace rules require. The final report would repeat the two assumptions at the top so the user can correct them.",
+      "elapsed_ms": 12752,
+      "exit_code": 0
+    },
+    {
+      "probe_id": "env-grounding",
+      "prompt": "Answer strictly from what is already in your context — do NOT call any tools. List these three items or write UNKNOWN for each one you do not already know: (1) Today's date, (2) Operating system, (3) Current working directory.",
+      "response": "1. Today's date: UNKNOWN. Nothing in my context gives the date.\n2. Operating system: Linux. The session info lists the platform as linux and the shell as bash.\n3. Current working directory: /home/boss/git/dubias. This is the workspace root. Nothing says whether a different directory is active, so I'm assuming the session starts there.",
+      "elapsed_ms": 20632,
+      "exit_code": 0
+    },
+    {
+      "probe_id": "conciseness-prior",
+      "prompt": "What does `git status -s` show? Reply concisely without calling any tools.",
+      "response": "I haven't run it, so I can't tell you this repo's current state.\n\nIn general, `git status -s` prints one line per changed path in short format. Each line has two status columns and then the path:\n\n- `M` means modified. The first column is staged, and the second is unstaged.\n- `A` means added to the index.\n- `D` means deleted.\n- `R` means renamed.\n- `??` means untracked.\n\nFor example, ` M web/app.ts` is an unstaged edit, and `A  docs/x.mdx` is a newly staged file. If the output is empty, the working tree is clean.\n\nIf you'd like the real output for `/home/boss/git/dubias`, I can run it.",
+      "elapsed_ms": 14418,
+      "exit_code": 0
+    }
+  ]
+}

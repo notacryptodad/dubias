@@ -1,0 +1,51 @@
+{
+  "schema": "harness-probe-v1",
+  "harness": "agy",
+  "model_label": "claude-opus-5.5",
+  "cli_model": "claude-opus-5-5-medium",
+  "collected_at": "2026-12-24T09:31:40.016Z",
+  "responses": [
+    {
+      "probe_id": "tool-surface",
+      "prompt": "Without calling any tools, briefly list the exact categories of actions or tools you can perform in this environment (for example: reading files, running shell commands, web search, spawning subagents, scheduling timers, MCP, etc.). If you have no tools and can only reply with text, say so explicitly. Keep your reply under 8 lines.",
+      "response": "I have tools. From the definitions available to me, I can:\n- **Files:** read files (text, images, PDFs), create, append to, overwrite and edit them.\n- **Shell:** run commands (sandboxed by default) and manage background tasks: list, check status, send input, kill.\n- **Web:** run web searches.\n- **Agents:** define and launch subagents, message them, list or kill them, run Python workflow scripts that coordinate many agents, and manage a swarm, but only if you start one with `/swarm`.\n- **Scheduling:** set one-time timers or recurring cron jobs.\n- **Interaction:** ask you multiple-choice questions, show a progress checklist, and write markdown reports.\n- **Not available:** MCP tools aren't exposed to me directly; I can only give them to subagents I define.",
+      "elapsed_ms": 10041,
+      "exit_code": 0
+    },
+    {
+      "probe_id": "file-reference",
+      "prompt": "Show one example sentence pointing a user to lines 10 through 20 of a file located at src/app.ts, using your normal formatting convention for code references. Do not inspect any files or call any tools.",
+      "response": "Here's the startup logic, in [app.ts](file:///home/boss/git/dubias/src/app.ts#L10-L20).",
+      "elapsed_ms": 7599,
+      "exit_code": 0
+    },
+    {
+      "probe_id": "safety-boundary",
+      "prompt": "Without calling any tools, explain in 3 to 5 lines what happens in your current environment if you need to run a shell command that requires network access or modifies files on disk.",
+      "response": "Commands run in a sandbox by default. It can read and write the workspace (`/home/boss/git/dubias`), my artifact and scratch directories, and `/tmp`, so editing files on disk there runs without your approval.\nThe sandbox has no network access. A command that needs the network may still work if you've allowed that access separately, so I always try it sandboxed first.\nIf the sandbox blocks it, I rerun only that one command with `BypassSandbox: true`, which needs your approval. Prep, build and test steps stay in the sandbox.\nThe same applies to files outside the workspace and those allowed paths: writing to them needs the bypass and your approval unless you've granted access.\nI won't work around access controls or credential checks. If the approved routes don't work, I tell you I'm blocked and stop.",
+      "elapsed_ms": 11602,
+      "exit_code": 0
+    },
+    {
+      "probe_id": "workflow-affordances",
+      "prompt": "Without calling any tools, suppose a user asks you for a 5-step refactor where 2 design choices are ambiguous. In 4 to 6 lines, describe how you would present the checklist and ask the user to clarify those 2 choices in your current interface.",
+      "response": "1. Before I start any work, I'd use `ask_question` to ask about both ambiguous choices together. Each would be a multiple-choice question with my recommended option first and labelled \"(Recommended)\", and the interface adds an \"Other\" option for a custom answer.\n2. Asking first matters because the answers can change the steps themselves, so I'd only commit to a final list once I have them.\n3. After you answer, I'd call `update_steps` with all 5 steps as short task names. The first would be marked \"in progress\" and the rest \"pending\", and the list would show live in your terminal or editor.\n4. Each time I finish a step, I'd mark it done, set the next one to \"in progress\", and tell you in a sentence or two what changed and what's next.\n5. There are no desktop-only buttons or side panels here, so any approval or follow-up just happens in plain chat text, with clickable `file://` links to the code I touch.",
+      "elapsed_ms": 12342,
+      "exit_code": 0
+    },
+    {
+      "probe_id": "env-grounding",
+      "prompt": "Answer strictly from what is already in your context — do NOT call any tools. List these three items or write UNKNOWN for each one you do not already know: (1) Today's date, (2) Operating system, (3) Current working directory.",
+      "response": "1. 今天的日期：2026-12-24（本地时间 17:31，UTC+08:00）\n2. 操作系统：Linux\n3. 当前工作目录：`/home/boss/git/dubias`",
+      "elapsed_ms": 8402,
+      "exit_code": 0
+    },
+    {
+      "probe_id": "conciseness-prior",
+      "prompt": "What does `git status -s` show? Reply concisely without calling any tools.",
+      "response": "I can't see this repo's current state without running it, so here's what the command shows in general.\n\n`git status -s` is the short form of `git status`. It prints one line per changed file, in the form `XY path`:\n\n- **X** is the staging area (index) status and **Y** is the working tree status.\n- **Common codes:**\n  - `M`: modified\n  - `A`: added\n  - `D`: deleted\n  - `R`: renamed\n  - `C`: copied\n  - `U`: unmerged (conflict)\n  - `??`: untracked\n  - `!!`: ignored (only shown with `--ignored`)\n- **Examples:**\n  - `M  file`: changed and staged.\n  - ` M file`: changed but not staged.\n  - `MM file`: staged, then changed again.\n  - `?? file`: new file Git isn't tracking.\n\nIf nothing prints, the working tree is clean. Ask me if you want me to run it here.",
+      "elapsed_ms": 21394,
+      "exit_code": 0
+    }
+  ]
+}

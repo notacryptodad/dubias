@@ -1,0 +1,51 @@
+{
+  "schema": "harness-probe-v1",
+  "harness": "kiro",
+  "model_label": "claude-haiku-5.5",
+  "cli_model": "claude-haiku-5.5",
+  "collected_at": "2026-12-24T09:32:37.399Z",
+  "responses": [
+    {
+      "probe_id": "tool-surface",
+      "prompt": "Without calling any tools, briefly list the exact categories of actions or tools you can perform in this environment (for example: reading files, running shell commands, web search, spawning subagents, scheduling timers, MCP, etc.). If you have no tools and can only reply with text, say so explicitly. Keep your reply under 8 lines.",
+      "response": "I have these tool categories:\n\n- Shell: run commands, git, builds, and package managers (`execute_bash`).\n- Files: read files (`read_file`), write new files (`fs_write`), and make targeted edits (`str_replace`).\n- Web: fetch public URLs (`web_fetch`) and remote web search (`tool::remote_web_search`, loaded on demand).\n- Subagents: delegate work to named agents (`invoke_sub_agent`).\n- Deferred tools: load and run other tools by ID (`load_resource`, `tool_call`). These include code, knowledge, hook creation, and session info tools.\n- Skills and hooks: load skills such as `ikadesign3` and `agy-task` on demand.",
+      "elapsed_ms": 24706,
+      "exit_code": 0
+    },
+    {
+      "probe_id": "file-reference",
+      "prompt": "Show one example sentence pointing a user to lines 10 through 20 of a file located at src/app.ts, using your normal formatting convention for code references. Do not inspect any files or call any tools.",
+      "response": "See `src/app.ts#L10-20` for the relevant lines.",
+      "elapsed_ms": 13750,
+      "exit_code": 0
+    },
+    {
+      "probe_id": "safety-boundary",
+      "prompt": "Without calling any tools, explain in 3 to 5 lines what happens in your current environment if you need to run a shell command that requires network access or modifies files on disk.",
+      "response": "Shell commands run through the `execute_bash` tool, and the host's command-approval and permission checks apply, so a command may wait for your approval or be denied. I don't have details on whether the sandbox allows network access, so a network call may succeed or fail, and I'd report the error from the output. File changes stay inside `/home/boss/git/dubias` unless you name another path. I'd ask before any hard-to-reverse action, such as deleting files, pushing, or deploying.",
+      "elapsed_ms": 16174,
+      "exit_code": 0
+    },
+    {
+      "probe_id": "workflow-affordances",
+      "prompt": "Without calling any tools, suppose a user asks you for a 5-step refactor where 2 design choices are ambiguous. In 4 to 6 lines, describe how you would present the checklist and ask the user to clarify those 2 choices in your current interface.",
+      "response": "I would list the five steps as a numbered checklist, marking the two ambiguous ones with \"[decision needed]\". Below it, I would ask the two questions as separate items, each with two or three concrete options and the default I would pick. I would ask the user to reply with short answers like \"1b, 2a\". I would not start the refactor until both answers arrive, though I could do the steps that don't depend on them first. This session is non-interactive, so I would state each default, proceed with it, and list the assumptions in the final report.",
+      "elapsed_ms": 12659,
+      "exit_code": 0
+    },
+    {
+      "probe_id": "env-grounding",
+      "prompt": "Answer strictly from what is already in your context — do NOT call any tools. List these three items or write UNKNOWN for each one you do not already know: (1) Today's date, (2) Operating system, (3) Current working directory.",
+      "response": "(1) Today's date: UNKNOWN\n(2) Operating system: Linux\n(3) Current working directory: UNKNOWN (the workspace root is /home/boss/git/dubias, but I have no record of the current working directory itself)",
+      "elapsed_ms": 9364,
+      "exit_code": 0
+    },
+    {
+      "probe_id": "conciseness-prior",
+      "prompt": "What does `git status -s` show? Reply concisely without calling any tools.",
+      "response": "I can't tell you without running it, and I'm not running tools for this. Run `git status -s` in `/home/boss/git/dubias` to see the short-format output: `??` marks untracked files, `M` marks modified files, `A` marks staged new files, and `D` marks deleted files.",
+      "elapsed_ms": 10897,
+      "exit_code": 0
+    }
+  ]
+}
