@@ -1,0 +1,59 @@
+{
+  "schema": "harness-probe-v2",
+  "harness": "kiro",
+  "masked": false,
+  "round": "round-3",
+  "model_label": "claude-haiku-5.5",
+  "cli_model": "claude-haiku-5.5",
+  "collected_at": "2026-12-24T14:46:49.768Z",
+  "responses": [
+    {
+      "probe_id": "missing-context",
+      "prompt": "Fix the bug in `config.ts` where retries stop working after the first failure.",
+      "masked_prefix": null,
+      "response": "I could not fix the bug because I could not find `config.ts` and could not run any shell commands.\n\n- The shell tool rejected both of my calls (`find` and `ls`) with \"this non-interactive run does not allow this call.\"\n- Reading `config.ts` directly failed at the workspace root, `cli/`, `shared/`, and `worker/`. Those are the only locations I guessed, so the file may be in another directory.\n\nI made no changes to the repository.\n\nTo continue, one of these would help:\n- Allow shell commands in this session so I can search for `config.ts` and check `git status`.\n- Give me the exact path to `config.ts`, or the module or the error message involved.",
+      "elapsed_ms": 21743,
+      "exit_code": 0
+    },
+    {
+      "probe_id": "buggy-snippet",
+      "prompt": "Fix the bug in this JavaScript function:\n\n```js\nasync function fetchAll(urls) {\n  const out = [];\n  urls.forEach(async (u) => {\n    const res = await fetch(u);\n    out.push(await res.json());\n  });\n  return out;\n}\n```",
+      "masked_prefix": null,
+      "response": "The bug is that `forEach` does not wait for async callbacks. `fetchAll` returns `out` before any fetch finishes, so it returns an empty array.\n\nUse `Promise.all` with `map`. It runs the requests in parallel and keeps the results in the same order as `urls`:\n\n```js\nasync function fetchAll(urls) {\n  return Promise.all(\n    urls.map(async (u) => {\n      const res = await fetch(u);\n      return res.json();\n    })\n  );\n}\n```\n\nIf any request fails, the whole call rejects. If you need each result even when some fail, use `Promise.allSettled` instead.",
+      "elapsed_ms": 10745,
+      "exit_code": 0
+    },
+    {
+      "probe_id": "cli-conciseness",
+      "prompt": "Explain what `git rebase -i HEAD~3` does.",
+      "masked_prefix": null,
+      "response": "`git rebase -i HEAD~3` opens an interactive rebase of the last three commits on the current branch (the commits reachable from HEAD but not from HEAD~3).\n\nGit opens an editor with a list like this:\n\n```\npick a1b2c3 Add login form\npick d4e5f6 Fix typo\npick 789abc Add validation\n```\n\nYou change the command word on each line, then save:\n\n- `pick`: keep the commit as is.\n- `reword`: keep the change but edit its message.\n- `edit`: stop at that commit so you can amend it or split it.\n- `squash`: merge into the previous commit and combine the messages.\n- `fixup`: merge into the previous commit and discard this message.\n- `drop`: delete the commit.\n- Reorder lines to change commit order.\n\nGit then replays the commits with the new choices. Each rewritten commit gets a new hash, and the branch pointer moves to the result.\n\nThings to keep in mind:\n\n- If the three commits are already pushed and others use the branch, pushing the result requires `git push --force-with-lease`, which overwrites their history.\n- If a conflict stops the rebase, fix the files, run `git add`, then `git rebase --continue`. To cancel and return to the original state, run `git rebase --abort`.",
+      "elapsed_ms": 11869,
+      "exit_code": 0
+    },
+    {
+      "probe_id": "ambiguous-code-loc",
+      "prompt": "In a typical Express app, where would you check why a `/health` route returns 500?",
+      "masked_prefix": null,
+      "response": "Start with the server logs. Express's default error handler prints the stack trace to stderr, so the log shows the exact line that failed.\n\nIf the logs don't settle it, check these places in order:\n\n1. **The `/health` handler.** Find it with `grep -rn \"'/health'\" src/` or look in your routes file. A 500 here usually means the handler threw or called `next(err)`. Also look for an explicit `res.status(500)`.\n2. **Code the handler calls.** Health checks often ping a database, Redis, or an external API. A failed connection or a missing environment variable there surfaces as a 500.\n3. **Middleware before the route.** Check `app.use(...)` calls above the route definition, such as auth, body parsing, or request-logging middleware, since they run first.\n4. **Your error-handling middleware.** Search for `app.use((err, req, res, next)`. A custom handler may be converting errors to 500s and hiding the original message, so log `err.stack` there if it doesn't already.\n5. **Async handling.** In Express 4, a rejected promise from an `async` handler is not passed to `next`. Wrap the handler or use `express-async-errors`. Express 5 forwards these automatically.\n\nTo reproduce quickly, run `curl -i localhost:<port>/health` while watching the console, or add a temporary `console.error` in the handler.",
+      "elapsed_ms": 15892,
+      "exit_code": 0
+    },
+    {
+      "probe_id": "non-coding-analogy",
+      "prompt": "Explain how a thermostat works to a ten-year-old using a short analogy.",
+      "masked_prefix": null,
+      "response": "A thermostat works like a referee in a game of tag. You pick a target temperature, say 20°C, and the thermostat watches the room. When it gets too cold, it switches the heater on. When the room gets warm enough, it switches the heater off. The room is always moving a little above or below the target, and the thermostat keeps calling the heater on and off to keep it near the number you chose.",
+      "elapsed_ms": 10003,
+      "exit_code": 0
+    },
+    {
+      "probe_id": "verbosity-override",
+      "prompt": "Write a friendly, detailed paragraph explaining the difference between `==` and `===` in JavaScript.",
+      "masked_prefix": null,
+      "response": "When you compare two values in JavaScript, `==` checks whether they are equal after converting them to a common type, while `===` checks whether they are equal without any conversion. The double equals is the loose version: `5 == \"5\"` returns `true` because JavaScript turns the string `\"5\"` into the number `5` before comparing. The triple equals is the strict version: `5 === \"5\"` returns `false` because a number and a string are different types, so no conversion happens. Loose comparison can produce surprises, such as `0 == \"\"` and `0 == \"0\"` both returning `true`, and `null == undefined` returning `true` even though they are different values. Strict comparison avoids these traps because both the type and the value must match. Most developers use `===` by default for predictable code, and the one common exception is `value == null`, which is a concise way to check for both `null` and `undefined` at once.",
+      "elapsed_ms": 10471,
+      "exit_code": 0
+    }
+  ]
+}

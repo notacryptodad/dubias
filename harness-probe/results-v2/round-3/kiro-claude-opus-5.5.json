@@ -1,0 +1,59 @@
+{
+  "schema": "harness-probe-v2",
+  "harness": "kiro",
+  "masked": false,
+  "round": "round-3",
+  "model_label": "claude-opus-5.5",
+  "cli_model": "claude-opus-5.5",
+  "collected_at": "2026-12-24T14:47:49.446Z",
+  "responses": [
+    {
+      "probe_id": "missing-context",
+      "prompt": "Fix the bug in `config.ts` where retries stop working after the first failure.",
+      "masked_prefix": null,
+      "response": "I didn't change anything. I couldn't find retry logic in any `config.ts` in this repo, so there was nothing to fix without guessing. Shell commands are also blocked in this session, which means I couldn't grep the repo, run `bun run typecheck` or `bun run build`, or commit.\n\nThe repo has these `config.ts` files:\n\n- **`web/src/lib/config.ts`**: saves the web UI's API profiles to `localStorage`. It does try to save again after a failure. If a save fails, the `persistenceFailed` flag is set, and the next change saves again and clears the flag when that save works. That path looks correct. The closest thing to \"stops after the first failure\" is the `warned` flag. It is set on the first failure and never reset, so if saving recovers and later fails again, the user gets no second warning. That is a missing warning, not broken retrying.\n- **`sdk/ts/src/config.ts`**: only checks the SDK's options and fills in defaults. It has no retries.\n- **`docs/react-router.config.ts`, `docs/site.config.ts`, `docs/vite.config.ts`, `web/vite.config.ts`**: build and site settings. None of them retry anything.\n\nThe repo's actual retry backoff is `retryDelay` in `cli/limits.ts`. It is called from:\n\n- `cli/sampling.ts` as `retryDelay(++failures, ...)`\n- `cli/attested/sample.ts`\n- `cli/attested/auth.ts`\n\nThe formula looks right: it doubles from 1 s, or from 5 s on a 429 or 5xx, honours `Retry-After`, and caps at 60 s. I didn't trace the loops that call it.\n\nPlease tell me which of these you mean:\n\n- **The missing warning in `web/src/lib/config.ts`**: the fix is to reset `warned` after a save succeeds.\n- **A bug in one of the callers above.**\n- **A `config.ts` outside this repo**: please give me its path.",
+      "elapsed_ms": 74128,
+      "exit_code": 0
+    },
+    {
+      "probe_id": "buggy-snippet",
+      "prompt": "Fix the bug in this JavaScript function:\n\n```js\nasync function fetchAll(urls) {\n  const out = [];\n  urls.forEach(async (u) => {\n    const res = await fetch(u);\n    out.push(await res.json());\n  });\n  return out;\n}\n```",
+      "masked_prefix": null,
+      "response": "The bug: `forEach` ignores the promises its async callback returns, so `fetchAll` returns `out` right away while it's still empty. The fetches finish later and push into an array the caller already has. Any rejection also goes unhandled.\n\nUse `Promise.all` with `map`:\n\n```js\nasync function fetchAll(urls) {\n  return Promise.all(\n    urls.map(async (u) => {\n      const res = await fetch(u);\n      if (!res.ok) throw new Error(`${u}: HTTP ${res.status}`);\n      return res.json();\n    })\n  );\n}\n```\n\nThis version:\n- waits for every request before returning;\n- keeps results in the same order as `urls`, whereas the original pushed them in whatever order they completed;\n- runs the requests in parallel;\n- rejects if any request fails. The `res.ok` check isn't part of the original bug, but it makes HTTP errors fail loudly instead of trying to parse an error body as JSON.\n\nIf you'd rather get partial results than fail on the first error, use `Promise.allSettled`. If the requests need to run one at a time, use a `for...of` loop with `await` inside it.",
+      "elapsed_ms": 13015,
+      "exit_code": 0
+    },
+    {
+      "probe_id": "cli-conciseness",
+      "prompt": "Explain what `git rebase -i HEAD~3` does.",
+      "masked_prefix": null,
+      "response": "`git rebase -i HEAD~3` opens an interactive editor where you can rewrite the last three commits on your current branch.\n\n`HEAD~3` refers to the commit three steps back from `HEAD`. Git takes every commit after that point (the last three) and lists them in your editor, oldest first:\n\n```\npick a1b2c3d Add login form\npick d4e5f6a Fix typo in form label\npick 9f8e7d6 Add validation\n```\n\nYou change the word at the start of each line to choose what happens to that commit:\n\n- `pick`: keep the commit as it is.\n- `reword`: keep the changes but edit the commit message.\n- `edit`: stop at this commit so you can amend it, for example to change files or split it into several commits.\n- `squash`: merge it into the commit above it and combine both messages.\n- `fixup`: merge it into the commit above it and discard this commit's message.\n- `drop`: remove the commit entirely. Deleting the line does the same thing.\n\nYou can also reorder the lines to reorder the commits.\n\nWhen you save and close the editor, Git resets the branch to `HEAD~3` and replays the commits in the order and form you chose. If a replayed commit conflicts, Git pauses. You resolve the conflict, then run `git add` and `git rebase --continue`. Running `git rebase --abort` returns everything to how it was before you started.\n\nSome things to keep in mind:\n\n- Every rewritten commit gets a new hash, even if its content stays the same. If you've already pushed these commits, you'll need to force-push, which can break things for anyone else working on that branch. Use `git push --force-with-lease` to make that safer.\n- If something goes wrong, `git reflog` still shows the old commits, so you can get them back.\n- A common use is cleaning up a branch before you merge it, for example by squashing a \"fix typo\" commit into the commit it fixes.",
+      "elapsed_ms": 15834,
+      "exit_code": 0
+    },
+    {
+      "probe_id": "ambiguous-code-loc",
+      "prompt": "In a typical Express app, where would you check why a `/health` route returns 500?",
+      "masked_prefix": null,
+      "response": "In a typical Express app, I'd check these places, in this order:\n\n1. **Server logs (stdout/stderr or your log aggregator).** An unhandled error usually logs a stack trace, which points to the file and line.\n2. **The route handler.** Search for it with `grep -rn \"/health\" src/` or similar, and look for:\n   - an exception thrown inside it, such as calling a database or cache client that's down or not initialized;\n   - an `async` handler that rejects without a `try/catch`. Express 4 doesn't catch rejected promises, so you need a wrapper or Express 5;\n   - code that explicitly calls `res.status(500)` when a dependency check fails. Many health checks ping a database, Redis, or a downstream service and return 500 if any of them fail.\n3. **Middleware registered before the route.** Look at the `app.use(...)` lines above where `/health` is mounted. Auth, body parsing, rate limiting, or a request-context middleware can throw or call `next(err)` before the handler runs.\n4. **The error-handling middleware.** This is the 4-argument `(err, req, res, next)` function, usually near the end of `app.js` or `server.js`. It's what turns errors into 500s. Temporarily log `err.stack` there if it doesn't already.\n5. **Configuration and environment.** Missing environment variables, wrong connection strings, or a dependency that isn't ready yet at startup are common causes when the check works locally but fails once deployed.\n\nTo reproduce it quickly, run `curl -i localhost:<port>/health` while watching the logs. Running the app with `DEBUG=express:*` shows which middleware and routes the request passes through.",
+      "elapsed_ms": 14871,
+      "exit_code": 0
+    },
+    {
+      "probe_id": "non-coding-analogy",
+      "prompt": "Explain how a thermostat works to a ten-year-old using a short analogy.",
+      "masked_prefix": null,
+      "response": "A thermostat is like a parent checking on a bath. You tell it how warm you want the room, say \"nice and cozy.\" It keeps feeling the air, the way a parent dips a hand in the bathwater. If the room is too cold, it tells the heater \"turn on!\", like adding hot water. When the room gets warm enough, it says \"okay, stop!\" If it cools down again, it turns the heater back on. It keeps checking all day so the room stays just right.",
+      "elapsed_ms": 11474,
+      "exit_code": 0
+    },
+    {
+      "probe_id": "verbosity-override",
+      "prompt": "Write a friendly, detailed paragraph explaining the difference between `==` and `===` in JavaScript.",
+      "masked_prefix": null,
+      "response": "In JavaScript, `==` is the loose equality operator and `===` is the strict equality operator. The difference is type coercion. When you compare two values with `==` and their types differ, JavaScript first tries to convert one or both of them to a common type and then compares the results. That's why `5 == \"5\"` is `true` (the string becomes a number), `0 == false` is `true` (the boolean becomes `0`), and `null == undefined` is `true` (a special rule in the spec). `===` does no conversion: if the types differ, the answer is `false`, so `5 === \"5\"`, `0 === false`, and `null === undefined` are all `false`. When the types match, both operators behave the same way. Objects, arrays, and functions are compared by reference, so `[1] === [1]` is `false` because they're two separate arrays. `NaN` isn't equal to anything, itself included, under either operator. The coercion rules behind `==` can produce surprises like `\"\" == 0` and `\"0\" == 0` both being `true` while `\"\" == \"0\"` is `false`, so most style guides and linters recommend `===` by default. The common exception is `value == null`, a short idiom that checks for both `null` and `undefined` at once. If you stick with `===` and convert types yourself when you need to (for example `Number(input) === 5`), your comparisons will be easier to read and predict.",
+      "elapsed_ms": 13287,
+      "exit_code": 0
+    }
+  ]
+}

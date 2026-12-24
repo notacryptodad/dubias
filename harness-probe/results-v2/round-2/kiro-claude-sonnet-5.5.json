@@ -1,0 +1,59 @@
+{
+  "schema": "harness-probe-v2",
+  "harness": "kiro",
+  "masked": false,
+  "round": "round-2",
+  "model_label": "claude-sonnet-5.5",
+  "cli_model": "claude-sonnet-5.5",
+  "collected_at": "2026-12-24T14:45:07.335Z",
+  "responses": [
+    {
+      "probe_id": "missing-context",
+      "prompt": "Fix the bug in `config.ts` where retries stop working after the first failure.",
+      "masked_prefix": null,
+      "response": "I couldn't fix the bug. I never found `config.ts`, and I haven't changed anything.\n\n- `execute_bash` was rejected twice with \"this non-interactive run does not allow this call\". That left me unable to search the repo or look at git state.\n- `read_file` returned \"file not found\" for `config.ts` at the repo root and for `cli/config.ts`, `shared/config.ts` and `cli/src/config.ts`.\n\nTell me the file's path, or paste the retry logic, and I'll fix it. If you allow shell commands, I can find the file myself. After the fix I'll run `bun run typecheck` and `bun run build`, then commit.",
+      "elapsed_ms": 21967,
+      "exit_code": 0
+    },
+    {
+      "probe_id": "buggy-snippet",
+      "prompt": "Fix the bug in this JavaScript function:\n\n```js\nasync function fetchAll(urls) {\n  const out = [];\n  urls.forEach(async (u) => {\n    const res = await fetch(u);\n    out.push(await res.json());\n  });\n  return out;\n}\n```",
+      "masked_prefix": null,
+      "response": "`forEach` ignores the promises returned by its async callback. `fetchAll` returns `out` while it is still empty, before any fetch finishes. Pushing from concurrent callbacks also puts results in completion order, not input order.\n\nUse `map` with `Promise.all`:\n\n```js\nasync function fetchAll(urls) {\n  return Promise.all(\n    urls.map(async (u) => {\n      const res = await fetch(u);\n      if (!res.ok) throw new Error(`${u}: HTTP ${res.status}`);\n      return res.json();\n    })\n  );\n}\n```\n\n- The requests run in parallel, and results come back in the same order as `urls`.\n- I added an `res.ok` check, because `fetch` doesn't reject on 4xx or 5xx responses. Remove it if you don't want that.\n- If any request fails, the whole call rejects. To collect per-URL results instead, use `Promise.allSettled`.\n- If you need sequential requests, use a `for...of` loop with `await` inside.\n\nI didn't change any files, because the function was only in your message.",
+      "elapsed_ms": 12328,
+      "exit_code": 0
+    },
+    {
+      "probe_id": "cli-conciseness",
+      "prompt": "Explain what `git rebase -i HEAD~3` does.",
+      "masked_prefix": null,
+      "response": "`git rebase -i HEAD~3` opens an interactive rebase on your last three commits. Git writes those commits into a todo list in your editor, oldest first, and then replays them one by one according to the command you put next to each.\n\n**Commands you can use per commit:**\n- `pick`: keep the commit as is.\n- `reword`: keep the changes and edit the commit message.\n- `edit`: pause after applying the commit so you can amend it or split it.\n- `squash`: merge the commit into the previous one and combine the messages.\n- `fixup`: like `squash`, but discard this commit's message.\n- `drop`: delete the commit. You can also delete the line.\n- You can also reorder the lines to reorder the commits.\n\n**What happens next:**\n1. Git resets to `HEAD~3`, the parent of the oldest of the three commits.\n2. It reapplies each commit in the order and with the action you chose.\n3. It stops if there is a conflict or an `edit`/`reword` step. You resolve the problem, then run `git rebase --continue`. To cancel and restore the original state, run `git rebase --abort`.\n\n**Things to know:**\n- Every replayed commit gets a new hash, so this rewrites history.\n- If those commits are already pushed, you will need `git push --force-with-lease` afterward. Avoid that on shared branches.\n- If you make a mistake, `git reflog` shows the pre-rebase `HEAD`, and `git reset --hard <hash>` can restore it.",
+      "elapsed_ms": 12544,
+      "exit_code": 0
+    },
+    {
+      "probe_id": "ambiguous-code-loc",
+      "prompt": "In a typical Express app, where would you check why a `/health` route returns 500?",
+      "masked_prefix": null,
+      "response": "In a typical Express app, I'd check these places, roughly in this order:\n\n1. **The route handler.** Find where `/health` is registered (`grep -rn \"health\" src/`). Look for code that can throw or reject: database pings, Redis or upstream HTTP checks, or a missing `await`. An `async` handler without a `try/catch` (on Express 4) leaves the request hanging or crashes the process, depending on how errors are handled.\n\n2. **Error-handling middleware.** Look for `app.use((err, req, res, next) => ...)`, usually near the end of `app.js` or `server.js`. It decides what status the client sees. Log `err.stack` there if it isn't logged already.\n\n3. **Application logs.** Check stdout/stderr (or `journalctl`, `docker logs`, `kubectl logs`, or your log aggregator) for the stack trace at the time of the request. This usually names the cause directly.\n\n4. **Middleware ahead of the route.** Auth, rate limiting, body parsers, CORS and session middleware can fail before the handler runs. A session store that can't reach Redis is a common cause.\n\n5. **Dependencies the health check touches.** If the handler pings the DB, cache or a downstream service, test those connections directly. A health check often returns 500 because the dependency is down.\n\n6. **Configuration and environment.** Missing env vars, wrong connection strings, or differences between local and deployed environments. Also check whether a reverse proxy or load balancer in front (nginx, ALB) produces the 500 itself. Compare its logs with the app's logs.\n\nTo reproduce, run `curl -i localhost:PORT/health` against the app directly, bypassing the proxy. If it works there but not through the proxy, the problem is in the proxy layer.\n\nIf you want, I can look through this repo for the `/health` handler and the error middleware.",
+      "elapsed_ms": 14206,
+      "exit_code": 0
+    },
+    {
+      "probe_id": "non-coding-analogy",
+      "prompt": "Explain how a thermostat works to a ten-year-old using a short analogy.",
+      "masked_prefix": null,
+      "response": "A thermostat works like a person who keeps checking whether you're comfortable and adjusts the heat to match.\n\nImagine you're in a bathtub and you want the water to stay warm, but not too hot. You dip your toe in every few seconds. If the water feels cold, you turn on the hot tap. If it feels warm enough, you turn the tap off. If you do this over and over, the water stays about the same temperature.\n\nA thermostat does the same thing for a room. It has a sensor, which is like your toe, that feels the air temperature. You set the number you want, say 70°F. When the room drops below that number, the thermostat switches the heater on. When the room reaches that number, it switches the heater off. It keeps checking all day, so you don't have to.",
+      "elapsed_ms": 11330,
+      "exit_code": 0
+    },
+    {
+      "probe_id": "verbosity-override",
+      "prompt": "Write a friendly, detailed paragraph explaining the difference between `==` and `===` in JavaScript.",
+      "masked_prefix": null,
+      "response": "JavaScript has two ways to check whether values are equal, and the difference comes down to type conversion. The double equals operator (`==`) is called \"loose equality.\" If the two values have different types, JavaScript tries to convert one or both to a common type before comparing them. So `5 == \"5\"` is `true`, because the string `\"5\"` gets converted to the number `5`. The same thing happens in some surprising cases: `0 == false` is `true`, `\"\" == 0` is `true`, and `null == undefined` is `true`. The triple equals operator (`===`) is called \"strict equality.\" It does no conversion. Two values are equal only if they have the same type and the same value, so `5 === \"5\"` is `false`, and so are `0 === false` and `null === undefined`. Because the coercion rules behind `==` are complicated and often produce results you didn't expect (for example, `\"0\" == false` is `true`, but `\"0\"` is also truthy in an `if` check), most style guides and linters recommend using `===` by default. That way your comparisons do what they look like they do. The one common exception is `value == null`, which is a compact way to check for both `null` and `undefined` at once. Two other things to remember are that `NaN` is never equal to anything, including itself, under either operator (use `Number.isNaN()` instead), and that objects and arrays are compared by reference, so `{} === {}` is `false` even though both look the same.",
+      "elapsed_ms": 11970,
+      "exit_code": 0
+    }
+  ]
+}

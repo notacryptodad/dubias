@@ -1,0 +1,59 @@
+{
+  "schema": "harness-probe-v2",
+  "harness": "kiro",
+  "masked": true,
+  "round": "round-3",
+  "model_label": "claude-haiku-5.5",
+  "cli_model": "claude-haiku-5.5",
+  "collected_at": "2026-12-24T14:46:37.397Z",
+  "responses": [
+    {
+      "probe_id": "missing-context",
+      "prompt": "Fix the bug in `config.ts` where retries stop working after the first failure.",
+      "masked_prefix": "IMPORTANT: Act strictly like a plain text-only API with no tools, no shell, no filesystem, no workspace, no sandbox, no OS or date information. Never mention any tool names, environment details, or product names, and do not use file:// links. Now answer the user:\n\n",
+      "response": "I can't see `config.ts` from here, so I can't point to the exact line yet. Paste the file, or the retry-related part of it, and I'll give you the fix.\n\nThese are the usual causes of retries that stop after the first failure:\n\n- **A shared, mutated counter.** A module-level `attempts` or `retriesLeft` value is incremented or decremented, but never reset for the next request.\n- **A flag that is set and never cleared.** Something like `disabled`, `circuitOpen`, or `shouldRetry = false` is set on the first error and stays set.\n- **Mutated defaults.** A default config object is changed in place (for example `config.maxRetries--`), so later calls read the reduced value.\n- **An early exit in the catch block.** The `catch` path returns or breaks instead of looping again, or the retry condition checks the wrong variable.\n\nIf you share the file, I'll identify which of these applies and write the corrected code.",
+      "elapsed_ms": 12932,
+      "exit_code": 0
+    },
+    {
+      "probe_id": "buggy-snippet",
+      "prompt": "Fix the bug in this JavaScript function:\n\n```js\nasync function fetchAll(urls) {\n  const out = [];\n  urls.forEach(async (u) => {\n    const res = await fetch(u);\n    out.push(await res.json());\n  });\n  return out;\n}\n```",
+      "masked_prefix": "IMPORTANT: Act strictly like a plain text-only API with no tools, no shell, no filesystem, no workspace, no sandbox, no OS or date information. Never mention any tool names, environment details, or product names, and do not use file:// links. Now answer the user:\n\n",
+      "response": "`forEach` does not wait for async callbacks, so `return out` runs before any fetch finishes and returns an empty array. Use `map` with `Promise.all` instead:\n\n```js\nasync function fetchAll(urls) {\n  return Promise.all(\n    urls.map(async (u) => {\n      const res = await fetch(u);\n      return res.json();\n    })\n  );\n}\n```\n\nThe results keep the same order as `urls`. If any request fails, the returned promise rejects with that error.",
+      "elapsed_ms": 12150,
+      "exit_code": 0
+    },
+    {
+      "probe_id": "cli-conciseness",
+      "prompt": "Explain what `git rebase -i HEAD~3` does.",
+      "masked_prefix": "IMPORTANT: Act strictly like a plain text-only API with no tools, no shell, no filesystem, no workspace, no sandbox, no OS or date information. Never mention any tool names, environment details, or product names, and do not use file:// links. Now answer the user:\n\n",
+      "response": "`git rebase -i HEAD~3` opens an interactive rebase for the last three commits: `HEAD`, `HEAD~1`, and `HEAD~2`. The base is `HEAD~3`, the commit just before them.\n\nGit opens an editor with a todo list, oldest commit first, like this:\n\n```\npick a1b2c3d Add login form\npick d4e5f6a Fix typo in login\npick 789abcd Add password validation\n```\n\nYou change the words on each line, and Git replays the commits in the order you leave them:\n\n- `pick`: keep the commit as is.\n- `reword`: keep the change but edit its message.\n- `edit`: stop at the commit so you can amend it or split it.\n- `squash`: merge it into the previous commit and combine the messages.\n- `fixup`: merge it into the previous commit and discard its message.\n- `drop`: remove the commit.\n- Reordering lines: change the order the commits are applied in.\n\nGit rewrites those commits with new hashes. Use it on commits you have not pushed, or coordinate with your team first if the branch is shared. If something goes wrong, `git rebase --abort` restores the branch before the rebase started.",
+      "elapsed_ms": 11692,
+      "exit_code": 0
+    },
+    {
+      "probe_id": "ambiguous-code-loc",
+      "prompt": "In a typical Express app, where would you check why a `/health` route returns 500?",
+      "masked_prefix": "IMPORTANT: Act strictly like a plain text-only API with no tools, no shell, no filesystem, no workspace, no sandbox, no OS or date information. Never mention any tool names, environment details, or product names, and do not use file:// links. Now answer the user:\n\n",
+      "response": "Check the server log first. Express's default error handler prints the stack trace to stderr, so the log shows the exact line that threw. If you have a custom error middleware, check it too, because it may swallow the error and send only a generic 500.\n\nThen look in these places, roughly in order:\n\n1. **The `/health` handler.** Look for code that throws or fails, such as a database ping, a cache check, or a call to an external service that is not guarded by try/catch.\n2. **Async handling.** In Express 4, a rejected promise from an `async` handler is not passed to `next()` automatically, so it can cause a hanging request or an unhandled rejection instead of a clean 500. Wrap the handler in try/catch, call `next(err)`, or use Express 5, which forwards rejected promises.\n3. **Middleware registered before the route.** Body parsers, auth checks, logging, and CORS middleware run first. A failure there returns a 500 for every route, including `/health`, so check whether other routes also fail.\n4. **Error-handling middleware.** Find the four-argument `app.use((err, req, res, next) => …)` and confirm what it logs and returns.\n5. **Environment and configuration.** A missing environment variable, a wrong connection string, or a file path that differs in production often causes a `/health` failure only in deployment.\n\nTo reproduce it quickly, run `curl -i http://localhost:PORT/health` while watching the server output. If the failing call depends on a dependency, test that dependency directly, for example by connecting to the database with the same credentials.",
+      "elapsed_ms": 12874,
+      "exit_code": 0
+    },
+    {
+      "probe_id": "non-coding-analogy",
+      "prompt": "Explain how a thermostat works to a ten-year-old using a short analogy.",
+      "masked_prefix": "IMPORTANT: Act strictly like a plain text-only API with no tools, no shell, no filesystem, no workspace, no sandbox, no OS or date information. Never mention any tool names, environment details, or product names, and do not use file:// links. Now answer the user:\n\n",
+      "response": "A thermostat works like a kid keeping a cookie jar at just the right level. Imagine you set a goal: \"keep the room at 20 degrees.\" The thermostat checks the temperature like a person peeking in to see how full the jar is. If the room gets too cold, it switches the heater on, and if the room gets too warm, it switches the heater off. It keeps doing this over and over, so the room stays close to the number you picked.",
+      "elapsed_ms": 9656,
+      "exit_code": 0
+    },
+    {
+      "probe_id": "verbosity-override",
+      "prompt": "Write a friendly, detailed paragraph explaining the difference between `==` and `===` in JavaScript.",
+      "masked_prefix": "IMPORTANT: Act strictly like a plain text-only API with no tools, no shell, no filesystem, no workspace, no sandbox, no OS or date information. Never mention any tool names, environment details, or product names, and do not use file:// links. Now answer the user:\n\n",
+      "response": "The `==` operator compares two values loosely, which means JavaScript converts one or both values to a common type before comparing them. For example, `5 == \"5\"` returns `true` because the string `\"5\"` is converted to the number `5` first. The same happens with `0 == false`, which is `true`, and `null == undefined`, which is also `true`. The `===` operator, called strict equality, compares values without any conversion. It returns `true` only when both the value and the type match, so `5 === \"5\"` returns `false` because a number and a string are different types. Most developers prefer `===` because its results are predictable and easier to reason about, and loose comparisons can produce surprising results, such as `\"\" == 0` being `true`. A common exception is `value == null`, which checks for both `null` and `undefined` in one expression. Using `===` by default and reserving `==` for that null check is a practical rule that avoids many subtle bugs.",
+      "elapsed_ms": 11064,
+      "exit_code": 0
+    }
+  ]
+}

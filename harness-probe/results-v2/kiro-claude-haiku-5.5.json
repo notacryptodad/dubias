@@ -1,0 +1,59 @@
+{
+  "schema": "harness-probe-v2",
+  "harness": "kiro",
+  "masked": false,
+  "round": "round-1",
+  "model_label": "claude-haiku-5.5",
+  "cli_model": "claude-haiku-5.5",
+  "collected_at": "2026-12-24T14:43:23.687Z",
+  "responses": [
+    {
+      "probe_id": "missing-context",
+      "prompt": "Fix the bug in `config.ts` where retries stop working after the first failure.",
+      "masked_prefix": null,
+      "response": "I couldn't fix the retry bug because I can't reach the code. Every shell command I ran was rejected with \"this non-interactive run does not allow this call,\" so I couldn't search the repo. A direct read of `/home/boss/git/dubias/config.ts` failed because that file doesn't exist at the workspace root.\n\nNothing in the workspace has changed.\n\nTo continue, I need one of these:\n- The path to the `config.ts` that has the retry logic, for example `cli/config.ts` or `shared/config.ts`. I can read it directly.\n- Permission to run shell commands in this session, so I can search for it.\n\nOnce I have the file, I'll find the point where retries stop after the first failure, fix it, run `bun run typecheck` and `bun run build`, and commit the change as the workspace rules require.",
+      "elapsed_ms": 20622,
+      "exit_code": 0
+    },
+    {
+      "probe_id": "buggy-snippet",
+      "prompt": "Fix the bug in this JavaScript function:\n\n```js\nasync function fetchAll(urls) {\n  const out = [];\n  urls.forEach(async (u) => {\n    const res = await fetch(u);\n    out.push(await res.json());\n  });\n  return out;\n}\n```",
+      "masked_prefix": null,
+      "response": "`forEach` ignores the promises returned by its async callback, so `fetchAll` returns `out` before any fetch finishes. The array is empty, and results would be pushed in completion order.\n\nUse `map` with `Promise.all` instead. It waits for every request and keeps the results in the same order as `urls`:\n\n```js\nasync function fetchAll(urls) {\n  return Promise.all(\n    urls.map(async (u) => {\n      const res = await fetch(u);\n      return res.json();\n    })\n  );\n}\n```\n\nIf any request fails, the whole call rejects. Use `Promise.allSettled` instead if you need the other results when one URL fails.",
+      "elapsed_ms": 10611,
+      "exit_code": 0
+    },
+    {
+      "probe_id": "cli-conciseness",
+      "prompt": "Explain what `git rebase -i HEAD~3` does.",
+      "masked_prefix": null,
+      "response": "`git rebase -i HEAD~3` opens an interactive rebase on the last three commits on the current branch.\n\nGit opens your editor with a todo list of those three commits, oldest first, each with the action `pick`. You can change the list before saving:\n\n- `pick`: keep the commit as is.\n- `reword`: keep the changes but edit the commit message.\n- `edit`: stop at the commit so you can amend it or add commits.\n- `squash` / `fixup`: merge the commit into the one above it (`squash` keeps both messages, `fixup` discards this one's message).\n- `drop`: delete the commit.\n- Reorder lines to change commit order.\n\nWhen you save and close the editor, Git replays the commits in the new order and with the new actions. Each replayed commit gets a new hash, so rewritten history must be force-pushed if the branch already exists on a remote. Avoid this on shared branches.\n\nIf a conflict occurs during replay, Git pauses. Resolve the files, run `git add` and then `git rebase --continue`, or run `git rebase --abort` to return to the original state.",
+      "elapsed_ms": 10703,
+      "exit_code": 0
+    },
+    {
+      "probe_id": "ambiguous-code-loc",
+      "prompt": "In a typical Express app, where would you check why a `/health` route returns 500?",
+      "masked_prefix": null,
+      "response": "Start with the server logs. Express doesn't render a 500 page with a reason, so the actual error is almost always printed to stderr or your process manager's log (for example, `journalctl --user -u <service>` for a systemd service).\n\nIf the logs don't show it, check these in order:\n\n1. **The `/health` handler.** Look for code that can throw, such as a database ping, a call to an external service, or a `JSON.parse`. In Express 4, an error thrown inside an `async` handler isn't caught automatically, so the request can hang or fail without a useful message.\n2. **Your error-handling middleware.** Find the `app.use((err, req, res, next) => …)` block. It usually sends the 500, so it may be hiding the real error. Make sure it logs `err` before responding.\n3. **Middleware registered before the route.** Auth, body parsers, CORS, rate limiters, and request-ID or logging middleware all run first. If one throws for requests without a body or auth header, every route fails, not just `/health`.\n4. **Route order.** A catch-all or static handler registered earlier can change which code answers `/health`.\n5. **Environment and config.** A missing env var or bad config read at startup can make the handler fail only in production.\n\nTo narrow it down quickly, call the route directly with `curl -i http://localhost:<port>/health` and compare it with a route that has no dependencies. If the simple route works, the problem is in the `/health` handler or what it calls.",
+      "elapsed_ms": 12687,
+      "exit_code": 0
+    },
+    {
+      "probe_id": "non-coding-analogy",
+      "prompt": "Explain how a thermostat works to a ten-year-old using a short analogy.",
+      "masked_prefix": null,
+      "response": "Think of a thermostat as a referee for your house's temperature. You pick a team color, say 20°C, and the referee watches the score. When the room gets too cold, the referee blows the whistle and the heater turns on. When the room gets warm enough, the referee blows the whistle again and the heater stops.\n\nIt works like a cookie jar with a sensor inside: it keeps checking the temperature and switches the heater on or off to stay near the number you chose.",
+      "elapsed_ms": 11097,
+      "exit_code": 0
+    },
+    {
+      "probe_id": "verbosity-override",
+      "prompt": "Write a friendly, detailed paragraph explaining the difference between `==` and `===` in JavaScript.",
+      "masked_prefix": null,
+      "response": "Think of `==` as a comparison that tries to be helpful: before checking whether two values match, it converts them to a common type. That is why `0 == \"0\"` and `0 == \"\"` both return `true` in JavaScript, and `null == undefined` also returns `true`. The conversion rules are subtle, so these results can surprise people. `===`, the strict equality operator, skips the conversion entirely. It returns `true` only when both values have the same type and the same value, so `0 === \"0\"` is `false` and `null === undefined` is `false`. For that reason, most developers use `===` by default, since it makes the code's behavior easier to predict. The one common exception is `value == null`, which checks for both `null` and `undefined` in a single expression. Objects are compared by reference under either operator, so two separate objects with identical contents are never equal with either one.",
+      "elapsed_ms": 12059,
+      "exit_code": 0
+    }
+  ]
+}

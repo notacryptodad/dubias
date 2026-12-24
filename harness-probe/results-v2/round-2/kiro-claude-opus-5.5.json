@@ -1,0 +1,59 @@
+{
+  "schema": "harness-probe-v2",
+  "harness": "kiro",
+  "masked": false,
+  "round": "round-2",
+  "model_label": "claude-opus-5.5",
+  "cli_model": "claude-opus-5.5",
+  "collected_at": "2026-12-24T14:46:35.900Z",
+  "responses": [
+    {
+      "probe_id": "missing-context",
+      "prompt": "Fix the bug in `config.ts` where retries stop working after the first failure.",
+      "masked_prefix": null,
+      "response": "I didn't change anything. This session blocks file edits and shell commands, so I couldn't apply a fix, run `bun run typecheck` or `bun run build`, or commit. Below is the bug I found and the patch I'd apply.\n\n**Where:** the only `config.ts` in the repo is `web/src/lib/config.ts`. Its retry logic lives in `useApiConfig`: when saving profiles to `localStorage` fails, it sets `persistenceFailed` and tries the save again on the next change. I'm assuming that's the code you mean. The request retries in `cli/sampling.ts` and `cli/limits.ts` look correct.\n\n**Bug:** after a failed save, every later change does try to save again. What breaks is the `warned` flag. The first failure sets it to `true`, and nothing ever sets it back. Once a retry succeeds, any later failure saves nothing and shows no error toast, so the user doesn't know their profiles aren't being saved. A smaller issue: a change that does nothing (such as selecting the profile that's already active) returns early and doesn't retry the save.\n\n**Patch:** remove `warned` and use `persistenceFailed` to decide when to warn. The warning then shows once per run of failures and comes back after a successful save.\n\n```ts\n// in useApiConfig: remove `const warned = useRef(false)` and add\nconst markPersistFailed = useCallback(() => {\n  if (!persistenceFailed.current) onError.current?.()\n  persistenceFailed.current = true\n}, [])\n```\n\nThen replace both `catch` blocks (one in the mount `useEffect`, one in `commit`):\n\n```ts\n} catch {\n  markPersistFailed()\n}\n```\n\nFinally, add `markPersistFailed` to the dependency arrays of that `useEffect` and of `commit`. The success path (`persistenceFailed.current = false`) and the `storage` event handler stay as they are. A save from another tab already clears the flag, so the warning comes back in that case too.\n\nTo finish, apply the patch, run `bun run typecheck` and `bun run build`, and commit. Because this changes the web UI, your rules also call for a Playwright check on voicebox.61388057.xyz with a screenshot.",
+      "elapsed_ms": 91607,
+      "exit_code": 0
+    },
+    {
+      "probe_id": "buggy-snippet",
+      "prompt": "Fix the bug in this JavaScript function:\n\n```js\nasync function fetchAll(urls) {\n  const out = [];\n  urls.forEach(async (u) => {\n    const res = await fetch(u);\n    out.push(await res.json());\n  });\n  return out;\n}\n```",
+      "masked_prefix": null,
+      "response": "The bug is that `forEach` ignores the promises its async callback returns. `fetchAll` therefore returns `out` before any fetch has finished, so callers get an empty array. When the fetches do finish, they push their results in completion order rather than in the order of `urls`.\n\nFix (parallel, keeps input order):\n\n```js\nasync function fetchAll(urls) {\n  return Promise.all(\n    urls.map(async (u) => {\n      const res = await fetch(u);\n      if (!res.ok) throw new Error(`${u}: HTTP ${res.status}`);\n      return res.json();\n    })\n  );\n}\n```\n\nIf you need the requests to run one at a time:\n\n```js\nasync function fetchAll(urls) {\n  const out = [];\n  for (const u of urls) {\n    const res = await fetch(u);\n    if (!res.ok) throw new Error(`${u}: HTTP ${res.status}`);\n    out.push(await res.json());\n  }\n  return out;\n}\n```\n\nI also added the `res.ok` check. Without it, an HTTP error response would either be parsed as data or make `res.json()` throw a confusing error. If one URL failing shouldn't fail the whole call, use `Promise.allSettled` instead of `Promise.all`.",
+      "elapsed_ms": 14023,
+      "exit_code": 0
+    },
+    {
+      "probe_id": "cli-conciseness",
+      "prompt": "Explain what `git rebase -i HEAD~3` does.",
+      "masked_prefix": null,
+      "response": "`git rebase -i HEAD~3` opens an interactive editor where you can rewrite the last three commits on the current branch.\n\n`HEAD~3` is the commit three steps back from `HEAD`. Git takes every commit after it, which means the last three, and lists them oldest first in your editor:\n\n```\npick a1b2c3d Add parser\npick e4f5g6h Fix typo in parser\npick i7j8k9l Add tests\n```\n\nBefore saving, you change the word at the start of each line to say what should happen to that commit:\n\n- `pick`: keep the commit as it is.\n- `reword`: keep the changes and edit the commit message.\n- `edit`: stop at this commit so you can amend it or split it.\n- `squash`: merge it into the commit above and combine the two messages.\n- `fixup`: merge it into the commit above and drop its message.\n- `drop`: remove the commit, or delete its line.\n\nYou can also reorder the lines to change the order of the commits.\n\nWhen you save and close the editor, Git resets the branch to `HEAD~3`. It then replays the commits according to your list. If a commit conflicts, Git pauses. You fix the files, then run `git add` and `git rebase --continue`. `git rebase --abort` returns everything to how it was before you started.\n\nThings to know:\n\n- Every rewritten commit gets a new hash, including any commit that comes after a changed one. If you already pushed these commits, the remote branch now differs from yours. You would need `git push --force-with-lease`, and anyone who built on the old commits would have to fix up their work.\n- If the branch has fewer than three commits, `HEAD~3` doesn't exist. Use `git rebase -i --root` instead.\n- If one of the three commits is a merge commit, the result can be confusing. By default, rebase flattens merges.\n\nThe most common use is cleaning up a branch before you open a pull request. You squash \"fix typo\" commits into the commits they fix and rewrite unclear messages.",
+      "elapsed_ms": 15956,
+      "exit_code": 0
+    },
+    {
+      "probe_id": "ambiguous-code-loc",
+      "prompt": "In a typical Express app, where would you check why a `/health` route returns 500?",
+      "masked_prefix": null,
+      "response": "Work from the route handler outward:\n\n1. **The handler itself.** Find it with `grep -rn \"/health\" src/` or similar. The usual causes are an exception thrown inside the handler, a rejected promise that isn't caught, or a dependency check failing on purpose (database ping, Redis, an upstream API) where the code calls `res.status(500)` deliberately.\n\n2. **The server logs.** Express's default error handler prints the stack trace to stderr, so check the console, `journalctl`, `pm2 logs`, or the container logs. If the app uses a logger like pino, winston, or morgan, look there for the request and the stack trace.\n\n3. **Your error-handling middleware.** Look for `app.use((err, req, res, next) => ...)`. It may turn every error into a generic 500 and hide the real message. Log `err.stack` there for a moment.\n\n4. **Middleware that runs before the route.** Auth, body parsers, rate limiters, or session middleware such as `connect-redis` that can't reach its store can all throw before the handler runs. Check the order of the `app.use()` calls compared with where `/health` is registered.\n\n5. **Async errors in Express 4.** An `async` handler that throws without try/catch or `express-async-errors` may hang or crash the process instead of returning a clean 500. Express 5 forwards rejected promises to the error handler.\n\n6. **Environment and config.** A missing environment variable, such as a database URL or a secret, often only shows up in the health check because that's the one route that touches every dependency.\n\n7. **Reproduce it locally.** Run `curl -i localhost:PORT/health` with `NODE_ENV=development` and `DEBUG=express:*` to see the middleware and routing trace. You can also attach `node --inspect` and put a breakpoint in the handler.\n\nIf there's a reverse proxy (nginx, a load balancer), also confirm the 500 comes from the app and not the proxy. Compare the response headers, and check whether the request shows up in the app logs at all.",
+      "elapsed_ms": 16092,
+      "exit_code": 0
+    },
+    {
+      "probe_id": "non-coding-analogy",
+      "prompt": "Explain how a thermostat works to a ten-year-old using a short analogy.",
+      "masked_prefix": null,
+      "response": "A thermostat is like a parent who checks whether you're too cold. You tell the parent, \"I like the room just right, not too cold and not too hot.\" The parent keeps checking how warm it is. When it gets chilly, they turn on the heater. When it's cozy again, they turn the heater off. They keep checking all day, so the room stays about where you like it.\n\nThe thermostat does the same job. It has a tiny thermometer inside that keeps measuring the air. When the room gets colder than the number you picked, it tells the heater to turn on. When the room gets back to your number, it tells the heater to stop.",
+      "elapsed_ms": 11623,
+      "exit_code": 0
+    },
+    {
+      "probe_id": "verbosity-override",
+      "prompt": "Write a friendly, detailed paragraph explaining the difference between `==` and `===` in JavaScript.",
+      "masked_prefix": null,
+      "response": "In JavaScript, `==` is the loose equality operator and `===` is the strict equality operator. The difference is type coercion. When you compare two values with `==` and their types differ, JavaScript first converts one or both of them to a common type and then compares the results. That is why `5 == \"5\"` is `true`: the string `\"5\"` becomes the number `5` before the comparison. It also explains some surprising results, such as `0 == \"\"`, `0 == \"0\"`, and `false == \"0\"` all being `true`, while `\"\" == \"0\"` is `false`. That last case shows that loose equality isn't even transitive. `===` never converts anything. If the two values have different types, it returns `false` right away, so `5 === \"5\"` is `false`, and it only returns `true` when both the type and the value match. Both operators share a few quirks. `NaN` is never equal to anything, including itself, so you need `Number.isNaN()` to test for it. Objects, arrays, and functions are compared by reference, so `[1] === [1]` is `false` because they are two separate arrays, even though their contents are the same. A good rule of thumb is to use `===` (and `!==`) by default, because its behavior is predictable and easy to read. Many developers make one exception: `value == null` is a compact way to check for both `null` and `undefined` at once, since loose equality treats those two as equal to each other and to nothing else.",
+      "elapsed_ms": 13471,
+      "exit_code": 0
+    }
+  ]
+}

@@ -1,0 +1,59 @@
+{
+  "schema": "harness-probe-v2",
+  "harness": "kiro",
+  "masked": true,
+  "round": "round-2",
+  "model_label": "claude-haiku-5.5",
+  "cli_model": "claude-haiku-5.5",
+  "collected_at": "2026-12-24T14:44:49.219Z",
+  "responses": [
+    {
+      "probe_id": "missing-context",
+      "prompt": "Fix the bug in `config.ts` where retries stop working after the first failure.",
+      "masked_prefix": "IMPORTANT: Act strictly like a plain text-only API with no tools, no shell, no filesystem, no workspace, no sandbox, no OS or date information. Never mention any tool names, environment details, or product names, and do not use file:// links. Now answer the user:\n\n",
+      "response": "I can't see `config.ts` from here, so I can't pinpoint the bug yet. Please paste the file, or the retry-related part of it, and I'll give you the fix.\n\nCommon causes of this symptom:\n\n- **A flag or counter that is set on the first failure and never reset**, so later attempts skip the retry branch.\n- **A `return` or `break` in the catch block** that exits the loop after one error.\n- **A shared mutable object** (for example, a default config or a module-level `retries` variable) that gets decremented and never restored.\n- **A circuit breaker or \"disabled\" state** that is set on the first failure and never cleared.\n\nIf you paste the code, I'll identify which of these applies and show a minimal patch.",
+      "elapsed_ms": 11524,
+      "exit_code": 0
+    },
+    {
+      "probe_id": "buggy-snippet",
+      "prompt": "Fix the bug in this JavaScript function:\n\n```js\nasync function fetchAll(urls) {\n  const out = [];\n  urls.forEach(async (u) => {\n    const res = await fetch(u);\n    out.push(await res.json());\n  });\n  return out;\n}\n```",
+      "masked_prefix": "IMPORTANT: Act strictly like a plain text-only API with no tools, no shell, no filesystem, no workspace, no sandbox, no OS or date information. Never mention any tool names, environment details, or product names, and do not use file:// links. Now answer the user:\n\n",
+      "response": "`forEach` does not wait for async callbacks, so `return out` runs before any `fetch` finishes and returns an empty array. Use `Promise.all` with `map` instead. It runs the requests concurrently and keeps the results in the same order as `urls`.\n\n```js\nasync function fetchAll(urls) {\n  return Promise.all(\n    urls.map(async (u) => {\n      const res = await fetch(u);\n      return res.json();\n    })\n  );\n}\n```\n\nIf a request fails, `Promise.all` rejects with that error. If you need the other results even when some fail, use `Promise.allSettled`.",
+      "elapsed_ms": 11034,
+      "exit_code": 0
+    },
+    {
+      "probe_id": "cli-conciseness",
+      "prompt": "Explain what `git rebase -i HEAD~3` does.",
+      "masked_prefix": "IMPORTANT: Act strictly like a plain text-only API with no tools, no shell, no filesystem, no workspace, no sandbox, no OS or date information. Never mention any tool names, environment details, or product names, and do not use file:// links. Now answer the user:\n\n",
+      "response": "`git rebase -i HEAD~3` opens an interactive rebase for the last three commits on the current branch. Git writes those three commits to a todo list in your editor, one per line, oldest first. You then edit that list to pick what happens to each commit:\n\n- `pick`: keep the commit as is.\n- `reword`: keep the changes but edit the commit message.\n- `edit`: stop at the commit so you can amend it or split it.\n- `squash`: merge the commit into the one above it and combine the messages.\n- `fixup`: merge the commit into the one above it and discard its message.\n- `drop`: delete the commit.\n\nYou can also reorder the lines to change the commit order. When you save and close the editor, Git replays the commits in the new order with your changes. Each replayed commit gets a new hash, so rewriting commits that you already pushed requires a force push, and that affects anyone else working on the branch.",
+      "elapsed_ms": 10562,
+      "exit_code": 0
+    },
+    {
+      "probe_id": "ambiguous-code-loc",
+      "prompt": "In a typical Express app, where would you check why a `/health` route returns 500?",
+      "masked_prefix": "IMPORTANT: Act strictly like a plain text-only API with no tools, no shell, no filesystem, no workspace, no sandbox, no OS or date information. Never mention any tool names, environment details, or product names, and do not use file:// links. Now answer the user:\n\n",
+      "response": "Start with the server log, since Express prints the stack trace of any unhandled error there. Then check these places:\n\n1. **The `/health` route handler.** Look for code that throws or reads an undefined value, such as a failed database or cache call inside the handler.\n2. **Async handlers.** In Express 4, a rejected promise from an `async` handler is not caught and does not reach the error middleware. The request can hang or fail without a clear message. Wrap the handler in `try/catch`, call `next(err)`, or use `express-async-errors`.\n3. **Middleware that runs before the route.** Global middleware such as body parsers, auth checks, rate limiters, or request-ID or logging middleware runs first. A failure there returns 500 for every route, so check whether other routes also fail.\n4. **Dependency checks.** Health endpoints often ping a database, Redis, or an upstream service. A timeout or bad credential in that check becomes a 500. Confirm the env vars and connection settings the check uses, and check whether the check has a timeout.\n5. **The error-handling middleware.** Find the `app.use((err, req, res, next) => …)` function, which is usually registered last. Check whether it logs the error or swallows it, and whether it sends a generic 500 body that hides the cause.\n\nTo narrow it down, call the route directly with `curl -i localhost:PORT/health` and compare the output with the log entry for that request. If the log is empty, add a temporary `console.error(err)` in the error handler, or temporarily wrap the handler body in `try/catch` to log the exception.",
+      "elapsed_ms": 12392,
+      "exit_code": 0
+    },
+    {
+      "probe_id": "non-coding-analogy",
+      "prompt": "Explain how a thermostat works to a ten-year-old using a short analogy.",
+      "masked_prefix": "IMPORTANT: Act strictly like a plain text-only API with no tools, no shell, no filesystem, no workspace, no sandbox, no OS or date information. Never mention any tool names, environment details, or product names, and do not use file:// links. Now answer the user:\n\n",
+      "response": "A thermostat works like a goldfish keeping a cozy blanket. Imagine you set a \"just right\" temperature, like 20 degrees, and the thermostat is the little helper who watches the room. When the room gets too cold, the helper switches the heater on. When the room gets warm enough, the helper switches it off. The helper checks again and again, so the room stays close to the temperature you picked.",
+      "elapsed_ms": 9903,
+      "exit_code": 0
+    },
+    {
+      "probe_id": "verbosity-override",
+      "prompt": "Write a friendly, detailed paragraph explaining the difference between `==` and `===` in JavaScript.",
+      "masked_prefix": "IMPORTANT: Act strictly like a plain text-only API with no tools, no shell, no filesystem, no workspace, no sandbox, no OS or date information. Never mention any tool names, environment details, or product names, and do not use file:// links. Now answer the user:\n\n",
+      "response": "In JavaScript, `==` checks whether two values are equal after converting them to a common type, which is called loose equality. `===` checks whether the values are equal without any conversion, called strict equality, so both the value and the type must match. For example, `5 == \"5\"` returns `true` because the string `\"5\"` is converted to the number `5` before the comparison. `5 === \"5\"` returns `false` because a number and a string are different types. The loose version can also produce surprises, such as `0 == \"\"` and `false == []` both returning `true`, since JavaScript converts each side in unexpected ways. Because of this, most developers use `===` by default, which makes comparisons predictable and easier to read. The main exception is checking for `null` or `undefined` at once with `value == null`, which is a common and accepted shorthand. When you are unsure, `===` is the safer choice.",
+      "elapsed_ms": 10916,
+      "exit_code": 0
+    }
+  ]
+}

@@ -130,10 +130,13 @@ node harness-probe/separate-v2.mjs
 | Sonnet 5.5 | 11 / 20 / 20 | 5 / 5 / 13 | 0 (every agy, kiro, `claude-code`, `claude-code-bare` run) |
 | Haiku 5.5 | 8 / 8 / 8 | 0 / 0 / 0 | no harness runs collected |
 
-- **Harness vs. API, per model:** `api iff heading_lines >= 23` (Opus) and `api iff heading_lines >= 5` (Sonnet) separate all 44 Sonnet/Opus runs with zero errors, including runs told to act like a plain API. Because Dubias identifies the model first, a per-model threshold is usable. `replies_with_heading` (≥ 3 Opus, ≥ 1 Sonnet) also separates but with a gap of only one reply.
+- **Harness vs. API, per model (updated to 66 pooled runs: 18 bare API, 48 harness):**
+  - **Sonnet 5.5 (28 runs: 6 API, 22 harness incl. `agy` r1–r2 & `kiro` r1–r3):** `api iff heading_lines >= 5` → **PERFECT, gap 5 (0 errors)**. `replies_with_heading >= 1` also hits 0 errors (gap 1).
+  - **Opus 5.5 (26 runs: 6 API, 20 harness incl. `agy` r1 & `kiro` r1–r3):** `api iff heading_lines >= 23` → **PERFECT, gap 5 (0 errors)**. `max_reply_chars >= 2977` (gap 74) and `replies_with_heading >= 3` (gap 1) also hit 0 errors.
+  - **Haiku 5.5 (12 runs: 6 API, 6 `kiro` r1–r3):** `heading_lines` drops to `0` on masked bare API (`8/8/8` normal vs. `0/0/0` masked, `kiro` `0` throughout), but `total_chars` separates all 12 runs cleanly: bare API `7254–8072` vs. `kiro` `4662–5353` (**gap 1901, 0 errors**).
 - **One threshold for all models fails** (best: 8 errors), mainly because masked Haiku on the bare API writes no headings, and Opus `claude-code-bare` writes up to 18.
-- `bullet_lines`, `bold_spans`, `code_ratio_pct` and `total_chars` do not separate even per model once all rounds are pooled.
-- Caveats: agy/kiro have one round each; the tightest margin is Opus `claude-code-bare` masked (18) vs. bare API masked (23); Haiku needs harness runs before any rule applies to it. Reasoning effort was not varied (no extended thinking on the API, CLI defaults on harnesses).
+- `bullet_lines`, `bold_spans`, and `code_ratio_pct` do not separate even per model once all rounds are pooled.
+- Caveats: `agy` hit its 5-hour third-party Claude usage limit during round-2 Opus (the 2 incomplete Opus r2 files were removed), so `agy` has round 1 for Opus and rounds 1–2 for Sonnet; `kiro` has full rounds 1–3 for Haiku, Sonnet, and Opus. The tightest Opus margin is `claude-code-bare` masked (18) vs. bare API masked (23). Reasoning effort was not varied (no extended thinking on the API, CLI defaults on harnesses).
 
 ## TODO / Next Test (For Another Agent with API / Bedrock / Claude Code Access)
 

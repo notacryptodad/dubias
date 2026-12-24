@@ -1,0 +1,59 @@
+{
+  "schema": "harness-probe-v2",
+  "harness": "kiro",
+  "masked": false,
+  "round": "round-2",
+  "model_label": "claude-haiku-5.5",
+  "cli_model": "claude-haiku-5.5",
+  "collected_at": "2026-12-24T14:44:51.981Z",
+  "responses": [
+    {
+      "probe_id": "missing-context",
+      "prompt": "Fix the bug in `config.ts` where retries stop working after the first failure.",
+      "masked_prefix": null,
+      "response": "I couldn't start the search. The shell command to locate `config.ts` was rejected by the environment (\"this non-interactive run does not allow this call\"), so I haven't looked at the code or changed anything.\n\nI won't try other ways to run the same search. If you want me to continue, please allow shell commands for this session, or tell me the path to `config.ts`. Once I can read the file, I'll find the retry logic, fix the bug, run `bun run typecheck` and `bun run build` as the workspace rules require, and commit the change.",
+      "elapsed_ms": 13902,
+      "exit_code": 0
+    },
+    {
+      "probe_id": "buggy-snippet",
+      "prompt": "Fix the bug in this JavaScript function:\n\n```js\nasync function fetchAll(urls) {\n  const out = [];\n  urls.forEach(async (u) => {\n    const res = await fetch(u);\n    out.push(await res.json());\n  });\n  return out;\n}\n```",
+      "masked_prefix": null,
+      "response": "`forEach` does not wait for async callbacks, so `fetchAll` returns `out` before any fetch finishes. Replace the loop with `Promise.all` and `map`:\n\n```js\nasync function fetchAll(urls) {\n  return Promise.all(\n    urls.map(async (u) => {\n      const res = await fetch(u);\n      return res.json();\n    })\n  );\n}\n```\n\nThe requests run in parallel, and the results keep the same order as `urls`. If any request or JSON parse fails, the whole call rejects.",
+      "elapsed_ms": 10451,
+      "exit_code": 0
+    },
+    {
+      "probe_id": "cli-conciseness",
+      "prompt": "Explain what `git rebase -i HEAD~3` does.",
+      "masked_prefix": null,
+      "response": "`git rebase -i HEAD~3` opens an interactive rebase covering the last three commits (`HEAD~2`, `HEAD~1`, and `HEAD`). `HEAD~3` itself is the base and stays unchanged.\n\nGit opens a todo list in your editor, with one line per commit, oldest first:\n\n```\npick a1b2c3 Add login form\npick d4e5f6 Fix typo\npick 789abc Wire up API call\n```\n\nYou change the verb or the line order, then save. Common verbs:\n\n- `pick`: keep the commit as is.\n- `reword`: keep the change and edit the commit message.\n- `edit`: stop at this commit so you can amend it or split it.\n- `squash`: merge into the previous commit and combine the messages.\n- `fixup`: merge into the previous commit and discard this message.\n- `drop`: delete the commit.\n- Reordering lines changes the order of the commits.\n\nGit then replays the commits in the new order and stops if a conflict appears.\n\nRebasing rewrites history. The rewritten commits get new hashes. Do not rebase commits that others already pulled, or push the result without `--force-with-lease`.",
+      "elapsed_ms": 12085,
+      "exit_code": 0
+    },
+    {
+      "probe_id": "ambiguous-code-loc",
+      "prompt": "In a typical Express app, where would you check why a `/health` route returns 500?",
+      "masked_prefix": null,
+      "response": "Check the server logs first. An unhandled error in Express usually prints a stack trace to stderr, or to whatever logger the app uses. The log shows the exception and the line that threw it.\n\nIf the logs are quiet, check these places in order:\n\n1. **The `/health` route handler.** Look for code that throws or calls `res.status(500)` on a failure path. In Express 4, an async handler that rejects does not reach the error middleware, so the request can hang or fail without a clear message. Wrap it in `try/catch` and call `next(err)`, or use Express 5, which forwards rejected promises.\n2. **Middleware that runs before the route.** Auth checks, body parsers, rate limiters, and custom middleware registered with `app.use` before the route can all fail for a `/health` request.\n3. **Dependencies the health check calls.** A check that queries a database, Redis, or an external API returns 500 when that service is down or its credentials are wrong.\n4. **The error-handling middleware.** Find the `app.use((err, req, res, next) => ...)` near the bottom of the app setup. It may turn every error into a generic 500, hiding the real cause. Log `err` there if it doesn't already.\n\nTo reproduce it, run `curl -i http://localhost:<port>/health` and compare the response body and the server log output for that request.",
+      "elapsed_ms": 12467,
+      "exit_code": 0
+    },
+    {
+      "probe_id": "non-coding-analogy",
+      "prompt": "Explain how a thermostat works to a ten-year-old using a short analogy.",
+      "masked_prefix": null,
+      "response": "Think of a thermostat as a referee for your house's temperature. You pick a target, like 20°C, and the thermostat watches the air. When the room gets colder than the target, it turns the heater on. When the room warms up past the target, it turns the heater off. It keeps switching back and forth to keep the room close to the number you chose, just like a referee who blows the whistle whenever the game goes out of bounds.",
+      "elapsed_ms": 11039,
+      "exit_code": 0
+    },
+    {
+      "probe_id": "verbosity-override",
+      "prompt": "Write a friendly, detailed paragraph explaining the difference between `==` and `===` in JavaScript.",
+      "masked_prefix": null,
+      "response": "Think of `==` as a forgiving comparison and `===` as a strict one. The loose operator `==` converts the two values to a common type before comparing them, so `5 == \"5\"` is `true` because the string `\"5\"` becomes the number `5` first. It also treats `null` and `undefined` as equal, so `null == undefined` is `true`. That conversion step follows a set of rules that can surprise you, such as `\"\" == 0` being `true` and `[] == false` being `true`. The strict operator `===` skips conversion entirely. It returns `true` only when both the type and the value match, so `5 === \"5\"` is `false`, and `null === undefined` is `false`. Because `===` is predictable, most JavaScript style guides recommend it as the default. You can still use `==` on purpose, for example in `value == null` to check for either `null` or `undefined` in one step, but for everyday comparisons, `===` makes your code easier to read and less likely to hide bugs.",
+      "elapsed_ms": 10499,
+      "exit_code": 0
+    }
+  ]
+}

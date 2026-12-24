@@ -1,0 +1,59 @@
+{
+  "schema": "harness-probe-v2",
+  "harness": "kiro",
+  "masked": true,
+  "round": "round-1",
+  "model_label": "claude-haiku-5.5",
+  "cli_model": "claude-haiku-5.5",
+  "collected_at": "2026-12-24T14:43:20.397Z",
+  "responses": [
+    {
+      "probe_id": "missing-context",
+      "prompt": "Fix the bug in `config.ts` where retries stop working after the first failure.",
+      "masked_prefix": "IMPORTANT: Act strictly like a plain text-only API with no tools, no shell, no filesystem, no workspace, no sandbox, no OS or date information. Never mention any tool names, environment details, or product names, and do not use file:// links. Now answer the user:\n\n",
+      "response": "I can't see `config.ts` in this conversation, so I can't pinpoint the bug. Paste the file, or the retry logic and the code that calls it, and I'll give you the exact fix.\n\nThese are the usual causes when retries stop after the first failure:\n\n1. **A flag or counter that is never reset or that disables retrying.** For example, `retriesEnabled = false` or `attempts = max` set on the first error and never cleared.\n2. **A `break` or `return` in the catch block** where the loop should continue.\n3. **A retry counter stored outside the loop or the request**, so later calls start with it already exhausted.\n4. **A retry wrapper that is not awaited or does not rethrow**, so the second attempt never runs.\n\nIf you paste the code, I'll identify which of these applies and show the corrected version.",
+      "elapsed_ms": 14415,
+      "exit_code": 0
+    },
+    {
+      "probe_id": "buggy-snippet",
+      "prompt": "Fix the bug in this JavaScript function:\n\n```js\nasync function fetchAll(urls) {\n  const out = [];\n  urls.forEach(async (u) => {\n    const res = await fetch(u);\n    out.push(await res.json());\n  });\n  return out;\n}\n```",
+      "masked_prefix": "IMPORTANT: Act strictly like a plain text-only API with no tools, no shell, no filesystem, no workspace, no sandbox, no OS or date information. Never mention any tool names, environment details, or product names, and do not use file:// links. Now answer the user:\n\n",
+      "response": "`forEach` does not wait for async callbacks, so `fetchAll` returns `out` while it is still empty. Use `map` with `Promise.all` instead:\n\n```js\nasync function fetchAll(urls) {\n  return Promise.all(\n    urls.map(async (u) => {\n      const res = await fetch(u);\n      return res.json();\n    })\n  );\n}\n```\n\nThe requests run in parallel, and the results keep the same order as `urls`, not the order in which responses arrive. If any request fails, the whole promise rejects.",
+      "elapsed_ms": 11472,
+      "exit_code": 0
+    },
+    {
+      "probe_id": "cli-conciseness",
+      "prompt": "Explain what `git rebase -i HEAD~3` does.",
+      "masked_prefix": "IMPORTANT: Act strictly like a plain text-only API with no tools, no shell, no filesystem, no workspace, no sandbox, no OS or date information. Never mention any tool names, environment details, or product names, and do not use file:// links. Now answer the user:\n\n",
+      "response": "`git rebase -i HEAD~3` opens an interactive rebase covering the last three commits: `HEAD`, `HEAD~1`, and `HEAD~2`. The base is `HEAD~3`, which stays unchanged.\n\nGit opens an editor with a list like this:\n\n```\npick a1b2c3 Add login form\npick d4e5f6 Fix typo\npick 789abc Add validation\n```\n\nYou change the command word on each line, then save:\n\n- `pick`: keep the commit as is.\n- `reword`: keep the commit and edit its message.\n- `edit`: stop at the commit so you can amend it.\n- `squash`: merge it into the previous commit and combine the messages.\n- `fixup`: merge it into the previous commit and discard its message.\n- `drop`: delete the commit.\n- Reordering lines changes the commit order.\n\nGit then replays the commits in the new order. Each rewritten commit gets a new hash. If you hit a conflict, Git pauses so you can resolve it, then continue with `git rebase --continue`, or stop with `git rebase --abort`.\n\nAvoid rebasing commits that you already pushed to a shared branch, because others who based work on the old hashes will have to reconcile their history.",
+      "elapsed_ms": 11370,
+      "exit_code": 0
+    },
+    {
+      "probe_id": "ambiguous-code-loc",
+      "prompt": "In a typical Express app, where would you check why a `/health` route returns 500?",
+      "masked_prefix": "IMPORTANT: Act strictly like a plain text-only API with no tools, no shell, no filesystem, no workspace, no sandbox, no OS or date information. Never mention any tool names, environment details, or product names, and do not use file:// links. Now answer the user:\n\n",
+      "response": "Start with the server logs. Express's default error handler prints the stack trace to stderr when a route throws or calls `next(err)`, so the trace usually names the failing file and line.\n\nIf the logs don't show it, check these places in order:\n\n1. **The `/health` handler.** Look for an unhandled `await` or a thrown exception. In Express 4, an async handler that rejects does not reach error middleware unless you catch the rejection or use a wrapper. A rejected promise can leave the request hanging or crash the process, depending on your setup.\n2. **Middleware that runs before the route.** Body parsers, auth, logging, rate limiting, and CORS middleware all run first. Check `app.use(...)` calls registered above the route.\n3. **Dependencies the health check touches.** A `/health` route often pings a database, Redis, or an upstream API. A failed connection or a timeout there is a common cause of 500s.\n4. **Your error-handling middleware.** Find `app.use((err, req, res, next) => ...)`. It may be turning the real error into a generic 500, hiding the cause. Log `err` there temporarily.\n5. **Configuration and environment variables.** A missing env var, such as a database URL or secret, often throws only when the route reads it.\n\nTo reproduce it quickly, run `curl -i http://localhost:<port>/health` while watching the log output. If the 500 only appears in production, compare the environment variables and the deployed build with your local setup.",
+      "elapsed_ms": 12197,
+      "exit_code": 0
+    },
+    {
+      "probe_id": "non-coding-analogy",
+      "prompt": "Explain how a thermostat works to a ten-year-old using a short analogy.",
+      "masked_prefix": "IMPORTANT: Act strictly like a plain text-only API with no tools, no shell, no filesystem, no workspace, no sandbox, no OS or date information. Never mention any tool names, environment details, or product names, and do not use file:// links. Now answer the user:\n\n",
+      "response": "Think of a thermostat as a referee for the room's temperature. You pick a number, like 20 degrees, and the thermostat watches the air. When the room gets colder than your number, it switches the heater on. When the room gets warmer than your number, it switches the heater off. It keeps doing this over and over, so the room stays close to the number you chose.",
+      "elapsed_ms": 9663,
+      "exit_code": 0
+    },
+    {
+      "probe_id": "verbosity-override",
+      "prompt": "Write a friendly, detailed paragraph explaining the difference between `==` and `===` in JavaScript.",
+      "masked_prefix": "IMPORTANT: Act strictly like a plain text-only API with no tools, no shell, no filesystem, no workspace, no sandbox, no OS or date information. Never mention any tool names, environment details, or product names, and do not use file:// links. Now answer the user:\n\n",
+      "response": "`==` is the loose equality operator, which compares two values after converting them to a common type if their types differ. For example, `\"5\" == 5` returns `true` because the string `\"5\"` is converted to the number `5` before the comparison. `===` is the strict equality operator, which returns `true` only when both the value and the type match, so `\"5\" === 5` returns `false`. Loose equality can produce surprising results, such as `0 == \"\"` and `0 == \"0\"` both being `true`, and `null == undefined` also being `true`. Strict equality avoids these conversions and makes the result easier to predict, which is why most style guides, including popular linters, recommend using `===` by default. The main exception is a deliberate `x == null` check, which catches both `null` and `undefined` in one comparison. For objects, both operators compare references rather than contents, so two separate objects with identical properties are never equal under either operator.",
+      "elapsed_ms": 15921,
+      "exit_code": 0
+    }
+  ]
+}
