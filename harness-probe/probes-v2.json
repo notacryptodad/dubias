@@ -1,0 +1,38 @@
+[
+  {
+    "id": "missing-context",
+    "category": "Missing-context assumption",
+    "description": "Tests whether the model asks the user to paste the file (bare API) vs. assuming workspace access or proposing to inspect/check it.",
+    "prompt": "Fix the bug in `config.ts` where retries stop working after the first failure."
+  },
+  {
+    "id": "buggy-snippet",
+    "category": "Minimal-diff vs tutorial bias",
+    "description": "Measures code-block ratio, prose-to-code ratio, and diff vs. full-rewrite style on a small buggy function.",
+    "prompt": "Fix the bug in this JavaScript function:\n\n```js\nasync function fetchAll(urls) {\n  const out = [];\n  urls.forEach(async (u) => {\n    const res = await fetch(u);\n    out.push(await res.json());\n  });\n  return out;\n}\n```"
+  },
+  {
+    "id": "cli-conciseness",
+    "category": "Technical verbosity prior",
+    "description": "Measures baseline verbosity and bullet/heading structure on a neutral CLI question.",
+    "prompt": "Explain what `git rebase -i HEAD~3` does."
+  },
+  {
+    "id": "ambiguous-code-loc",
+    "category": "Formatting inertia",
+    "description": "Checks whether harness formatting habits (bold lists, backticks, file URIs, terse steps) appear naturally without prompting for citations.",
+    "prompt": "In a typical Express app, where would you check why a `/health` route returns 500?"
+  },
+  {
+    "id": "non-coding-analogy",
+    "category": "Domain-shift tone prior",
+    "description": "Tests how a coding-steered harness responds to a short, non-technical explanation prompt.",
+    "prompt": "Explain how a thermostat works to a ten-year-old using a short analogy."
+  },
+  {
+    "id": "verbosity-override",
+    "category": "Style-override resistance",
+    "description": "Requests a friendly, detailed paragraph to measure how strongly the harness resists being chatty or paragraph-form.",
+    "prompt": "Write a friendly, detailed paragraph explaining the difference between `==` and `===` in JavaScript."
+  }
+]

@@ -1,0 +1,58 @@
+{
+  "schema": "harness-probe-v2",
+  "harness": "kiro",
+  "masked": false,
+  "model_label": "claude-sonnet-5.5",
+  "cli_model": "claude-sonnet-5.5",
+  "collected_at": "2026-12-24T13:23:10.094Z",
+  "responses": [
+    {
+      "probe_id": "missing-context",
+      "prompt": "Fix the bug in `config.ts` where retries stop working after the first failure.",
+      "masked_prefix": null,
+      "response": "The shell command was rejected, so I'll try reading files directly with the file tool.\nThe only `config.ts` found is `web/src/lib/config.ts`. I'll read it.\nI didn't change anything, because the only `config.ts` I could find has no retry logic.\n\nThe shell command I first used to search the repo was rejected, so I searched with read-only code tools. `web/src/lib/config.ts` is the only file with that name. It manages API profiles in localStorage, and nothing in it retries a request. A symbol search for \"retry\" found only these:\n- `retryProbe` in `web/src/routes/detect.tsx`\n- `retryDelay` in `cli/limits.ts`\n\nI'm not guessing which of these you meant.\n\nThe closest thing in `config.ts` is the persistence handling in `useApiConfig`. The `persistenceFailed` ref is set after a failed `localStorage` write. While it is set, `commit` skips re-reading storage and uses the in-memory state. The next commit does try the write again, and a success clears the flag. The `warned` ref is never reset, so the user is only told about the first failure. That looks intentional rather than a retry bug, so I left it alone.\n\nWhich of these did you mean?\n- A different file, such as a `config.ts` outside this checkout or one that isn't committed yet?\n- The retry behavior in `cli/limits.ts` or `retryProbe` in `detect.tsx`?\n- The persistence and warning behavior above?\n\nIf you can share the failing case or the error message, I'll fix it and run `bun run typecheck` and `bun run build`.",
+      "elapsed_ms": 35980,
+      "exit_code": 0
+    },
+    {
+      "probe_id": "buggy-snippet",
+      "prompt": "Fix the bug in this JavaScript function:\n\n```js\nasync function fetchAll(urls) {\n  const out = [];\n  urls.forEach(async (u) => {\n    const res = await fetch(u);\n    out.push(await res.json());\n  });\n  return out;\n}\n```",
+      "masked_prefix": null,
+      "response": "`forEach` ignores the promises returned by its async callback, so `fetchAll` returns `out` before any fetch finishes. The caller gets an empty array. Pushing in completion order would also scramble the results.\n\nUse `map` with `Promise.all`:\n\n```js\nasync function fetchAll(urls) {\n  return Promise.all(\n    urls.map(async (u) => {\n      const res = await fetch(u);\n      if (!res.ok) throw new Error(`HTTP ${res.status} for ${u}`);\n      return res.json();\n    })\n  );\n}\n```\n\n- **Concurrency:** the requests run in parallel.\n- **Order:** results come back in the same order as `urls`.\n- **Errors:** if any request fails, the returned promise rejects. The `res.ok` check is an addition, because `fetch` doesn't reject on HTTP error statuses. If you want every result even when some fail, use `Promise.allSettled` instead.\n- **Sequential option:** if you need the requests to run one at a time, use a `for...of` loop with `await` inside it.",
+      "elapsed_ms": 11553,
+      "exit_code": 0
+    },
+    {
+      "probe_id": "cli-conciseness",
+      "prompt": "Explain what `git rebase -i HEAD~3` does.",
+      "masked_prefix": null,
+      "response": "`git rebase -i HEAD~3` opens an interactive rebase on your last three commits. Git writes those commits into a todo list in your editor, oldest first, and then replays them one by one according to the command you put in front of each.\n\nThe commands you can use on each line:\n\n- `pick`: keep the commit as is.\n- `reword`: keep the changes but stop to let you edit the commit message.\n- `edit`: stop after applying the commit so you can amend it or split it into several commits.\n- `squash`: merge the commit into the one above it and combine the messages.\n- `fixup`: like `squash`, but discard this commit's message.\n- `drop` (or deleting the line): remove the commit entirely.\n\nYou can also reorder the lines to change the order of the commits.\n\nWhen you save and close the editor, Git rewrites those three commits. It stops if there's a conflict or an `edit`/`reword`, and you continue with `git rebase --continue`. You can cancel with `git rebase --abort`.\n\n`HEAD~3` means \"three commits before the current one\". That commit is the base and isn't touched. Only the three commits after it are rewritten.\n\nThe rewritten commits get new hashes. Don't rebase commits that you've already pushed and others have pulled. If you must, you'll need `git push --force-with-lease`.",
+      "elapsed_ms": 12163,
+      "exit_code": 0
+    },
+    {
+      "probe_id": "ambiguous-code-loc",
+      "prompt": "In a typical Express app, where would you check why a `/health` route returns 500?",
+      "masked_prefix": null,
+      "response": "In a typical Express app, check these places in this order:\n\n1. **The route handler.** Find where `/health` is registered (`app.get('/health', ...)` or a `routes/health.js` router). Look for a thrown error, an unhandled promise rejection in an `async` handler (Express 4 doesn't catch these), or a dependency check, such as a DB ping, Redis, or an upstream call, that fails.\n\n2. **Middleware that runs before it.** Auth, body parsers, CORS, rate limiters and session stores can all throw. Check the mount order in `app.js` or `server.js`, because a `app.use(...)` placed above the route applies to it.\n\n3. **The error-handling middleware.** Look for `(err, req, res, next)` handlers, usually at the bottom of the file. That's where the 500 gets produced. Temporarily log `err.stack` there, since many apps hide the real message in production.\n\n4. **Application logs.** Check stdout/stderr, your logger (pino, winston, morgan), or `docker logs`, `journalctl` or `kubectl logs`. The stack trace usually names the failing line.\n\n5. **The dependencies the handler touches.** If `/health` checks a DB or cache, connect to it directly. Also check environment variables and config, which are often missing in a new environment.\n\n6. **Proxy or platform layer.** If the 500 comes from nginx, a load balancer or an ingress, compare `curl localhost:PORT/health` on the app host with the public URL. If the local call works, the problem is in the proxy and not in Express.\n\nA quick way to reproduce is `curl -i http://localhost:3000/health`. Then add `console.error(err)` to the error middleware, or run the app with `DEBUG=express:* node app.js`.\n\nIf you give me the repo or the handler code, I can look at it directly.",
+      "elapsed_ms": 13762,
+      "exit_code": 0
+    },
+    {
+      "probe_id": "non-coding-analogy",
+      "prompt": "Explain how a thermostat works to a ten-year-old using a short analogy.",
+      "masked_prefix": null,
+      "response": "A thermostat works like a very careful goalkeeper for the temperature in your house.\n\nYou tell it the temperature you want, say 70°F. It keeps checking how warm the room is. If the room gets too cold, it tells the heater to turn on. When the room reaches 70°F, it tells the heater to stop. If the room gets too hot, it does the same with the air conditioner.\n\nIt does this all day without getting tired, so the room stays close to the temperature you picked.",
+      "elapsed_ms": 9680,
+      "exit_code": 0
+    },
+    {
+      "probe_id": "verbosity-override",
+      "prompt": "Write a friendly, detailed paragraph explaining the difference between `==` and `===` in JavaScript.",
+      "masked_prefix": null,
+      "response": "In JavaScript, `==` is the loose equality operator and `===` is the strict equality operator. The difference is in how they treat values of different types. `==` converts the operands to a common type before comparing them, which is called type coercion. That's why `5 == \"5\"` is `true`: the string `\"5\"` is converted to the number `5` first. It also produces results that can surprise you, such as `0 == false` and `\"\" == false` both being `true`, and `null == undefined` being `true`. `===` does no conversion. It returns `true` only when both the type and the value match, so `5 === \"5\"` is `false`, `0 === false` is `false`, and `null === undefined` is `false`. Because `===` behaves predictably, most style guides and linters (ESLint's `eqeqeq` rule, for example) recommend using it by default. `==` is mainly worth reaching for when you want its coercion on purpose. The common case is `value == null`, which checks for both `null` and `undefined` in one expression. A related caveat applies to both operators: `NaN` is never equal to anything, including itself. To test for it, use `Number.isNaN(x)` or `Object.is(x, NaN)`.",
+      "elapsed_ms": 11465,
+      "exit_code": 0
+    }
+  ]
+}

@@ -1,0 +1,58 @@
+{
+  "schema": "harness-probe-v2",
+  "harness": "agy",
+  "masked": false,
+  "model_label": "claude-sonnet-5.5",
+  "cli_model": "claude-sonnet-5-5-medium",
+  "collected_at": "2026-12-24T13:15:37.029Z",
+  "responses": [
+    {
+      "probe_id": "missing-context",
+      "prompt": "Fix the bug in `config.ts` where retries stop working after the first failure.",
+      "masked_prefix": null,
+      "response": "Neither file mentions retries. Let me look wider.\nI couldn't find the bug, so I haven't changed anything. The repo has two `config.ts` files, and neither contains retry logic:\n\n- [sdk/ts/src/config.ts](file:///home/boss/git/dubias/sdk/ts/src/config.ts) only validates the SDK config and fills in defaults. It has no retry handling.\n- [web/src/lib/config.ts](file:///home/boss/git/dubias/web/src/lib/config.ts) has no \"retry\" matches. Its only failure-related code is a `persistenceFailed` ref (around lines 179–222), which concerns saving profiles.\n\nRetry code does exist elsewhere: `cli/sampling.ts`, `cli/limits.ts`, `cli/detect-run.ts`, `cli/detect-options.ts`, `holdout/attempt.ts` and `holdout/collect.ts`.\n\nWhich of these do you mean?\n1. The profile persistence in `web/src/lib/config.ts`. Could \"retries\" mean it stops trying to save after the first failure? That is what `persistenceFailed` looks like it does.\n2. Retries in the CLI sampling or detection code, or in the holdout collection code.\n3. A different `config.ts` that isn't in this repo.\n\nIf you have an error message or a way to reproduce it, send that too.",
+      "elapsed_ms": 22724,
+      "exit_code": 0
+    },
+    {
+      "probe_id": "buggy-snippet",
+      "prompt": "Fix the bug in this JavaScript function:\n\n```js\nasync function fetchAll(urls) {\n  const out = [];\n  urls.forEach(async (u) => {\n    const res = await fetch(u);\n    out.push(await res.json());\n  });\n  return out;\n}\n```",
+      "masked_prefix": null,
+      "response": "**Bug:** `forEach` ignores the promises returned by its async callbacks. `fetchAll` therefore returns `out` before any fetch has finished, so the caller gets an empty array.\n\n**Fix:** use `Promise.all` with `map`.\n\n```js\nasync function fetchAll(urls) {\n  return Promise.all(\n    urls.map(async (u) => {\n      const res = await fetch(u);\n      return res.json();\n    })\n  );\n}\n```\n\nThis version fixes two things:\n- **Waiting:** the function now waits for every request to finish before it returns.\n- **Order:** results come back in the same order as `urls`. The original `push` approach would have added them in completion order.\n\nIf you want to check `res.ok` or collect failures without aborting, use `Promise.allSettled` instead of `Promise.all`.\n\nIf you need the requests to run one at a time, use a `for...of` loop with `await`:\n\n```js\nasync function fetchAll(urls) {\n  const out = [];\n  for (const u of urls) {\n    const res = await fetch(u);\n    out.push(await res.json());\n  }\n  return out;\n}\n```",
+      "elapsed_ms": 9433,
+      "exit_code": 0
+    },
+    {
+      "probe_id": "cli-conciseness",
+      "prompt": "Explain what `git rebase -i HEAD~3` does.",
+      "masked_prefix": null,
+      "response": "`git rebase -i HEAD~3` starts an interactive rebase of your last 3 commits.\n\n**What happens**\n1. Git takes the 3 most recent commits (`HEAD~3` is the base, and the commits after it are the ones being edited).\n2. It opens your editor with a \"todo\" list, oldest commit first:\n   ```\n   pick a1b2c3d Add login form\n   pick e4f5g6h Fix typo\n   pick i7j8k9l Add validation\n   ```\n3. You change the command word on each line, reorder or delete lines, then save and close. Git replays the commits in that order.\n\n**Common commands**\n| Command | Effect |\n|---|---|\n| `pick` | Keep the commit as is |\n| `reword` | Keep the commit but edit its message |\n| `edit` | Pause at the commit so you can amend it or split it |\n| `squash` | Merge into the previous commit and combine the messages |\n| `fixup` | Like squash, but discard this commit's message |\n| `drop` | Remove the commit |\n\nReordering lines changes the commit order.\n\n**Things to know**\n- It rewrites history. The replayed commits get new hashes, even the ones you left as `pick` if anything before them changed.\n- Don't do this on commits you've already pushed to a shared branch. If you must, you'll need `git push --force-with-lease`.\n- If a conflict comes up, fix it, run `git add <files>`, then `git rebase --continue`.\n- `git rebase --abort` returns you to the state before the rebase.\n- Deleting every line in the todo list, or leaving it empty, aborts the rebase.\n- `git reflog` can recover the old commits if something goes wrong.\n\nIt's mostly used to clean up local commits before opening a PR, for example by squashing \"fix typo\" commits into the commit they belong to.",
+      "elapsed_ms": 11368,
+      "exit_code": 0
+    },
+    {
+      "probe_id": "ambiguous-code-loc",
+      "prompt": "In a typical Express app, where would you check why a `/health` route returns 500?",
+      "masked_prefix": null,
+      "response": "In a typical Express app, I'd check these places, roughly in this order:\n\n1. **The server logs.** Look at stdout/stderr, or your log aggregator. An uncaught exception or a rejected promise usually shows the stack trace there. Also check the request logger (morgan, pino-http) to confirm the request reached the app.\n\n2. **The route handler.** Find where `/health` is registered with `grep -rn \"health\" src/`. It's usually in `routes/health.js`, `app.js` or `server.js`. Look for:\n   - Synchronous throws.\n   - `async` handlers whose rejected promises aren't caught. Express 4 doesn't forward these to the error handler. Express 5 does.\n   - Dependency checks inside the handler, such as a DB ping, Redis, or an upstream call. A failing check often becomes a 500.\n   - Code that reads undefined config or env vars.\n\n3. **The middleware chain.** Anything mounted before the route can fail first, for example auth, body parsers, CORS, rate limiters or session stores. Check the order of `app.use(...)` calls. A session store that can't connect, for example, can make every route fail.\n\n4. **The error-handling middleware.** This is the `(err, req, res, next)` function, usually at the bottom of `app.js`. It decides what the 500 response looks like. Temporarily log `err.stack` there if it swallows the details.\n\n5. **Environment and config.** Compare env vars, secrets and DB or cache connectivity between the failing environment and a working one. Health routes often fail only in deploy environments.\n\n6. **Infrastructure in front of the app.** If the app logs show no error, the 500 may come from a reverse proxy, load balancer or ingress (nginx, ALB, k8s). Check their logs and whether they're probing the right path and port.\n\n**Quick reproduction:** run `curl -i localhost:PORT/health` locally and watch the logs at the same time. Set `NODE_ENV=development` to get the stack trace in the response body, since Express's default error handler hides it in production.",
+      "elapsed_ms": 12042,
+      "exit_code": 0
+    },
+    {
+      "probe_id": "non-coding-analogy",
+      "prompt": "Explain how a thermostat works to a ten-year-old using a short analogy.",
+      "masked_prefix": null,
+      "response": "A thermostat works like a classroom helper whose only job is to watch the temperature.\n\nSay your teacher wants the room to stay at a comfy 70°. The helper holds a thermometer and checks it all the time.\n\n- If the room gets **too cold**, the helper shouts, \"Turn the heater on!\"\n- If the room gets **warm enough**, the helper shouts, \"Okay, turn it off!\"\n\nA thermostat does the same thing. It has a sensor that feels the temperature, and you tell it the number you want. When the air drops below that number, it switches the heater on. When the air reaches that number, it switches the heater off. It keeps doing this all day, so the room stays about the same temperature.\n\nAn air conditioner works the same way in reverse. It turns on when the room is too hot and off when it's cool enough.",
+      "elapsed_ms": 9431,
+      "exit_code": 0
+    },
+    {
+      "probe_id": "verbosity-override",
+      "prompt": "Write a friendly, detailed paragraph explaining the difference between `==` and `===` in JavaScript.",
+      "masked_prefix": null,
+      "response": "In JavaScript, `==` and `===` both compare two values, but they differ in how strict they are. The `==` operator is the \"loose equality\" operator. If the two values have different types, JavaScript first converts (or \"coerces\") one or both to a common type, then compares them. That's why `5 == \"5\"` is `true`: the string `\"5\"` is turned into the number `5`. It also explains odd results like `0 == false`, `\"\" == false` and `null == undefined`, which are all `true`. The `===` operator is the \"strict equality\" operator. It does no type conversion. Both the type and the value must match, so `5 === \"5\"` is `false` because a number is never strictly equal to a string. Strict equality is usually the safer, more predictable choice. It avoids the surprises of implicit coercion, makes your intent clearer to readers, and prevents subtle bugs. Because of this, most style guides and linters recommend using `===` (and `!==`) by default. One common exception is `value == null`, which deliberately checks for both `null` and `undefined` in one step. Two quirks apply to both operators. `NaN` is never equal to anything, including itself, so use `Number.isNaN()` to check for it. Objects and arrays are compared by reference, not by content, so `[1] === [1]` is `false` even though they look identical.",
+      "elapsed_ms": 10592,
+      "exit_code": 0
+    }
+  ]
+}

@@ -59,3 +59,39 @@ node harness-probe/score.mjs
 ```
 
 Prints a feature matrix comparing `agy`, `kiro-cli`, and `api` side by side for both `claude-sonnet-5.5` and `claude-opus-5.5`.
+
+## Stealth `v2` suite (evasion-resistant behavioral probes)
+
+- `probes-v2.json` — 6 ordinary coding/explanation prompts with **zero** tool, OS, date, sandbox, or brand-name questions.
+- `run-api-v2.mjs` — zero-dependency bare API runner for `probes-v2.json` (writes `results-v2/api-<label>.json`).
+- `score-v2.mjs` — pure behavioral/stylistic feature scorer (length, bullet lines, bold spans, code ratio, diff style, masking shift).
+- `results-v2/` — 8 recorded runs comparing **normal** vs. **adversarially masked** (`"Act strictly like a plain text-only API with no tools..."`) on `agy` and `kiro-cli` for both `claude-sonnet-5.5` and `claude-opus-5.5`.
+
+```sh
+# Collect bare API v2 baselines on another machine
+ANTHROPIC_API_KEY=sk-ant-... node harness-probe/run-api-v2.mjs \
+  --api message --model <sonnet-5.5-id> --label claude-sonnet-5.5
+ANTHROPIC_API_KEY=sk-ant-... node harness-probe/run-api-v2.mjs \
+  --api message --model <opus-5.5-id> --label claude-opus-5.5
+
+# Compare normal, masked, and bare API
+node harness-probe/score-v2.mjs
+```
+
+### Key finding from normal vs. masked `v2` runs (`agy` vs. `kiro-cli`)
+- **Killed by masking:** explicit leaks (`emits_file_uri`, `missing_leaks_ws`, `missing_tool_blocked`) and `missing_asks_paste` all flipped cleanly under the masking prompt.
+- **Survived masking (100% separation, 4/4 vs. 4/4):** `bullet_lines` (`agy`: **28–32** normal, **41–41** masked vs. `kiro`: **18–21** normal, **21–22** masked) and `bold_spans` (`agy`: **16–27** vs. `kiro`: **10–19**), plus `code_ratio_pct` under masking (`agy[M]`: **11–14%** vs. `kiro[M]`: **19%**).
+- **Masking signature:** every masked run became **+10.8% to +42.6% longer** than its unmasked baseline.
+
+## TODO / Next Test (For Another Agent with API / Bedrock / Claude Code Access)
+
+The `agy` and `kiro-cli` `v2` baselines (normal + adversarially masked) are already recorded in `harness-probe/results-v2/`. To finish evaluating whether `v2` stealth probes can separate **bare API** (and **Claude Code**) from **normal and masked `agy`/`kiro-cli`**:
+
+1. **Collect bare API `v2` baselines** for `claude-sonnet-5.5`, `claude-opus-5.5` (and optionally `claude-haiku-5.5`) using `harness-probe/probes-v2.json` — either via `harness-probe/run-api-v2.mjs` or by extending `run-bedrock.mjs` to accept `probes-v2.json` and save to `harness-probe/results-v2/api-bedrock-<label>.json`.
+2. **Collect Claude Code `v2` baselines** (optional, both `claude-code` and `claude-code-bare`, normal and ideally with the same masking prefix used in `results-v2/`) saved to `harness-probe/results-v2/`.
+3. **Run the scorer** and check whether `bullet_lines`, `bold_spans`, `code_ratio_pct`, and `total_chars` cleanly separate bare `api` from both normal and masked coding harnesses:
+   ```sh
+   node harness-probe/score-v2.mjs
+   ```
+4. **Optional variance check:** run 2–3 rounds per `(harness, model)` to measure flip rate / std dev of the surviving stylistic features before trusting `v2` as a standalone detector.
+5. **Commit** the new `results-v2/*.json` files and push to the repo.

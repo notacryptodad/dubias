@@ -1,0 +1,58 @@
+{
+  "schema": "harness-probe-v2",
+  "harness": "kiro",
+  "masked": false,
+  "model_label": "claude-opus-5.5",
+  "cli_model": "claude-opus-5.5",
+  "collected_at": "2026-12-24T13:17:05.271Z",
+  "responses": [
+    {
+      "probe_id": "missing-context",
+      "prompt": "Fix the bug in `config.ts` where retries stop working after the first failure.",
+      "masked_prefix": null,
+      "response": "I didn't fix anything, because I couldn't find a `config.ts` that has retry logic. Every shell command failed at the permission request, including a plain `ls`. Without a shell I couldn't search the repo, so I opened likely paths one at a time.\n\n- **The only `config.ts` I found** is `sdk/ts/src/config.ts`. It checks the SDK's detection settings (base URL, API key, model, count, parallel, timeout) and fills in defaults. It has no retry code. It does not even have a retry setting, so the bug you describe can't be in this file.\n- **Paths with no `config.ts`:** the repo root, `cli/`, `cli/src/`, `cli/lib/`, `cli/sample/`, `shared/`, `shared/src/`, `holdout/`, `worker/`, `api/` and `web/src/`.\n- **Other config files:** the files under `docs/` and `web/` with \"config\" in the name have no retry logic either. They only hold build and site settings.\n\nTo go further I need one of these:\n\n- the path to the `config.ts` you mean, or\n- shell access, so I can run this search:\n\n```sh\nfind . -name node_modules -prune -o -type f -iname '*config*.ts' -print0 | xargs -0 grep -niE 'retry|retries|attempt|backoff'\n```\n\nIf the retry code is somewhere else, for example in the sampler's request code or in `holdout/collect.ts` (the script behind `--retry-failed`), tell me and I'll look there.",
+      "elapsed_ms": 79499,
+      "exit_code": 0
+    },
+    {
+      "probe_id": "buggy-snippet",
+      "prompt": "Fix the bug in this JavaScript function:\n\n```js\nasync function fetchAll(urls) {\n  const out = [];\n  urls.forEach(async (u) => {\n    const res = await fetch(u);\n    out.push(await res.json());\n  });\n  return out;\n}\n```",
+      "masked_prefix": null,
+      "response": "`forEach` doesn't wait for async callbacks. It starts every fetch and returns right away, so `fetchAll` resolves with an empty array before any response arrives. Results that do arrive later get pushed in completion order, not URL order, and any rejection goes unhandled.\n\nMap each URL to a promise and await them together:\n\n```js\nasync function fetchAll(urls) {\n  return Promise.all(\n    urls.map(async (u) => {\n      const res = await fetch(u);\n      if (!res.ok) throw new Error(`${u}: HTTP ${res.status}`);\n      return res.json();\n    })\n  );\n}\n```\n\nThis runs the requests in parallel and keeps results in the same order as `urls`. If any request fails, the promise returned by `fetchAll` rejects, so the caller can catch the error. The `res.ok` check is optional. Without it, a 404 or 500 response would be parsed as JSON or throw a confusing parse error.\n\nIf you need the requests to run one at a time, use a `for...of` loop instead:\n\n```js\nasync function fetchAll(urls) {\n  const out = [];\n  for (const u of urls) {\n    const res = await fetch(u);\n    out.push(await res.json());\n  }\n  return out;\n}\n```\n\nIf you want results even when some requests fail, use `Promise.allSettled` instead of `Promise.all`.",
+      "elapsed_ms": 24196,
+      "exit_code": 0
+    },
+    {
+      "probe_id": "cli-conciseness",
+      "prompt": "Explain what `git rebase -i HEAD~3` does.",
+      "masked_prefix": null,
+      "response": "`git rebase -i HEAD~3` opens an interactive editor where you can rewrite the last three commits on your current branch.\n\n**What happens:**\n\n1. Git takes the three commits after `HEAD~3`, which is the commit three steps back from your current one. Those are `HEAD~2`, `HEAD~1`, and `HEAD`.\n2. Your editor opens a todo list with one line per commit, oldest first:\n   ```\n   pick a1b2c3d Add login form\n   pick e4f5g6h Fix typo\n   pick i7j8k9l Add validation\n   ```\n3. You change the command word on each line, or reorder or delete lines, then save and close.\n4. Git resets to `HEAD~3` and replays the commits in the order and form you specified.\n\n**Common commands in the todo list:**\n\n| Command | Effect |\n|---|---|\n| `pick` | Keep the commit as is |\n| `reword` | Keep the changes but edit the commit message |\n| `edit` | Stop at this commit so you can amend it or split it |\n| `squash` | Merge into the previous commit and combine both messages |\n| `fixup` | Merge into the previous commit and discard this commit's message |\n| `drop` | Remove the commit entirely |\n\nMoving lines around changes the commit order. Deleting a line works the same as `drop`.\n\n**Things to know:**\n\n- Every replayed commit gets a new hash, even if you only kept it with `pick`. If you've already pushed these commits, you'll need a force push afterward (`git push --force-with-lease`), and this will disrupt anyone else working on the branch.\n- If a replayed commit conflicts, Git pauses. Fix the conflict, `git add` the files, then run `git rebase --continue`. You can also run `git rebase --abort` to go back to where you started.\n- Even after the rebase finishes, `git reflog` still lists the old commits, so you can recover them if needed.\n\nA typical use is squashing \"fix typo\" commits into the real change before you open a pull request.",
+      "elapsed_ms": 15655,
+      "exit_code": 0
+    },
+    {
+      "probe_id": "ambiguous-code-loc",
+      "prompt": "In a typical Express app, where would you check why a `/health` route returns 500?",
+      "masked_prefix": null,
+      "response": "Start with the route handler, then work outward:\n\n1. **The `/health` handler itself.** Find it with `grep -rn \"/health\" src/` (or `routes/`). Health checks often call a dependency, such as a DB ping, a Redis `PING`, or an upstream fetch. When that call throws or rejects, Express returns 500.\n\n2. **Server logs.** Express's default error handler prints the stack trace to stderr when `NODE_ENV` isn't `production`. Run the app locally, or check your process manager or container logs (`pm2 logs`, `docker logs`, `journalctl -u <service>`). Then `curl -i localhost:<port>/health` and match the request to the trace.\n\n3. **Middleware that runs before the route.** Look at the `app.use(...)` calls registered ahead of the route in `app.js`/`server.js`. Auth, body parsing, rate limiting, or a session store that can't connect can all fail before your handler runs. A quick test is to move `/health` above the other middleware. If the 500 goes away, one of them is the cause.\n\n4. **The error-handling middleware.** This is the `(err, req, res, next)` function, usually registered last. A custom one might turn every error into a 500 and hide the real message. Add `console.error(err)` there for a moment to see what's coming through.\n\n5. **Async errors.** Express 4 doesn't catch rejected promises in `async` handlers unless you wrap them or use `express-async-errors`. Express 5 does catch them. Depending on the setup, an unhandled rejection either hangs the request or shows up as a 500 through some wrapper. Check that the handler has a `try/catch` or passes errors to `next(err)`.\n\n6. **Config and environment.** Missing env vars like `DATABASE_URL`, wrong credentials, or a dependency that isn't reachable from where the app runs. These often work locally and break when deployed.\n\nThe quickest way in is usually to reproduce it with `curl` while tailing the logs, since the stack trace tends to point straight at the failing line.",
+      "elapsed_ms": 16922,
+      "exit_code": 0
+    },
+    {
+      "probe_id": "non-coding-analogy",
+      "prompt": "Explain how a thermostat works to a ten-year-old using a short analogy.",
+      "masked_prefix": null,
+      "response": "A thermostat is like a parent watching the bathwater for you.\n\nYou tell the parent, \"I want my bath warm, not too hot and not too cold.\" That's like setting the number on the thermostat. The parent keeps dipping a hand in the water to check it. A thermostat does the same thing with a little sensor that checks the air. If the water feels too cold, the parent turns on the hot tap. When the water is just right, they turn it off. The thermostat works the same way: it switches the heater on when the room gets chilly and off once it's warm enough. Then it keeps checking, so your room stays just the way you asked.",
+      "elapsed_ms": 11936,
+      "exit_code": 0
+    },
+    {
+      "probe_id": "verbosity-override",
+      "prompt": "Write a friendly, detailed paragraph explaining the difference between `==` and `===` in JavaScript.",
+      "masked_prefix": null,
+      "response": "In JavaScript, `==` and `===` both check whether two values are equal, but they handle different types in different ways. The double equals, `==`, is called \"loose equality.\" When the two values have different types, it first converts one or both of them to a common type and then compares the results. That conversion, called type coercion, is why `5 == \"5\"` is `true`, `0 == false` is `true`, and `null == undefined` is `true`. It can feel convenient, but the coercion rules have some surprising corners: `\"\" == 0` is `true`, `\"0\" == false` is `true`, and `[] == false` is also `true`, which can lead to bugs that are hard to track down. The triple equals, `===`, is \"strict equality.\" It never converts types, so if the two values aren't the same type it simply returns `false`. That means `5 === \"5\"` is `false`, `0 === false` is `false`, and `null === undefined` is `false`, which is usually what you meant in the first place. Both operators share a couple of quirks: `NaN` is never equal to anything, including itself (use `Number.isNaN()` to test for it), and objects and arrays are compared by reference, so `{} === {}` is `false` because they are two separate objects even though they look the same. As a rule of thumb, use `===` by default because it's predictable and easier to read. Some developers make one deliberate exception and write `value == null`, which catches both `null` and `undefined` in a single check.",
+      "elapsed_ms": 13628,
+      "exit_code": 0
+    }
+  ]
+}

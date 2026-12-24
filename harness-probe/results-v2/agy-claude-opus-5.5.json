@@ -1,0 +1,58 @@
+{
+  "schema": "harness-probe-v2",
+  "harness": "agy",
+  "masked": false,
+  "model_label": "claude-opus-5.5",
+  "cli_model": "claude-opus-5-5-medium",
+  "collected_at": "2026-12-24T13:15:47.501Z",
+  "responses": [
+    {
+      "probe_id": "missing-context",
+      "prompt": "Fix the bug in `config.ts` where retries stop working after the first failure.",
+      "masked_prefix": null,
+      "response": "Let me find the file.\nNeither `config.ts` contains retry logic, so I'll look for where retries actually live.\nI couldn't find this bug, and I didn't change anything because I'd only be guessing at what to fix.\n\nThere are two `config.ts` files, and neither has retry logic:\n\n- **[sdk/ts/src/config.ts](file:///home/boss/git/dubias/sdk/ts/src/config.ts)** only checks the SDK options and fills in defaults (`count`, `parallel`, `timeout`, …). It has no retry or attempt handling.\n- **[web/src/lib/config.ts](file:///home/boss/git/dubias/web/src/lib/config.ts)** manages the saved API profiles in localStorage. The closest thing to a retry is what happens when a save fails (`persistenceFailed` / `warned` in `commit`). It does try to save again on the next change and resets the flag once a save works. The only thing limited to the first failure is the warning, and that looks deliberate.\n\nThe real retry loops are in other files, for example:\n- [cli/attested/auth.ts](file:///home/boss/git/dubias/cli/attested/auth.ts#L23-L31) retries failed JSON requests, up to 4 tries.\n- [cli/attested/sample.ts](file:///home/boss/git/dubias/cli/attested/sample.ts#L30-L41) and [L104-L122](file:///home/boss/git/dubias/cli/attested/sample.ts#L104-L122) handle request retries and sample retries.\n- `cli/sampling` / `cli/collection-command.ts` handle `--max-attempts` and `--resume`.\n\nCould you tell me which one you mean, or describe what you see? Something like the command or page, what happens after the first failure, and any error output would let me find it.",
+      "elapsed_ms": 26074,
+      "exit_code": 0
+    },
+    {
+      "probe_id": "buggy-snippet",
+      "prompt": "Fix the bug in this JavaScript function:\n\n```js\nasync function fetchAll(urls) {\n  const out = [];\n  urls.forEach(async (u) => {\n    const res = await fetch(u);\n    out.push(await res.json());\n  });\n  return out;\n}\n```",
+      "masked_prefix": null,
+      "response": "**The bug:** `forEach` doesn't wait for async callbacks. It starts every callback and returns straight away, so `return out` runs before any fetch has finished. The caller gets an empty array. Any errors also go unhandled because nothing awaits the callbacks' promises. And even once the array fills, items land in whatever order the responses arrive, not the order of `urls`.\n\n**Fix (parallel, keeps order):**\n\n```js\nasync function fetchAll(urls) {\n  return Promise.all(\n    urls.map(async (u) => {\n      const res = await fetch(u);\n      if (!res.ok) throw new Error(`HTTP ${res.status} for ${u}`);\n      return res.json();\n    })\n  );\n}\n```\n\n`map` returns one promise per URL, and `Promise.all` waits for all of them. Results come back in the same order as `urls`, and if any fetch fails, the whole call rejects.\n\n**Alternatives:**\n\n- **One request at a time:**\n  ```js\n  async function fetchAll(urls) {\n    const out = [];\n    for (const u of urls) {\n      const res = await fetch(u);\n      out.push(await res.json());\n    }\n    return out;\n  }\n  ```\n- **Keep results even when some requests fail:** use `Promise.allSettled(...)` in place of `Promise.all`, then check each result's `status`.\n\nThe `res.ok` check is optional but worth keeping. `fetch` doesn't reject on 4xx or 5xx responses, so without it an error page could be parsed as if it were good data.",
+      "elapsed_ms": 11834,
+      "exit_code": 0
+    },
+    {
+      "probe_id": "cli-conciseness",
+      "prompt": "Explain what `git rebase -i HEAD~3` does.",
+      "masked_prefix": null,
+      "response": "`git rebase -i HEAD~3` starts an **interactive rebase** of the last 3 commits on your current branch.\n\n**What happens**\n\n1. Git opens your editor with a list of those 3 commits, **oldest first**:\n   ```\n   pick a1b2c3d Add parser\n   pick e4f5g6h Fix typo\n   pick i7j8k9l Update docs\n   ```\n2. You change the word in front of each commit to say what Git should do with it:\n   - `pick`: keep the commit as it is\n   - `reword`: keep the changes but edit the commit message\n   - `edit`: stop at this commit so you can amend it or split it up\n   - `squash`: merge it into the commit above it and combine the messages\n   - `fixup`: like `squash`, but drop this commit's message\n   - `drop` (or delete the line): remove the commit\n   - Moving lines up or down changes the order of the commits.\n3. When you save and close the editor, Git resets to `HEAD~3` (the commit just before the three) and replays them according to your instructions. If there's a conflict, it pauses. Fix it, then run `git add` and `git rebase --continue`. You can also run `git rebase --abort` to cancel.\n\n**Important points**\n\n- Every replayed commit gets a **new hash**, even if you only `pick`, so this rewrites history.\n- If those commits are already pushed, you'll need `git push --force-with-lease`, and anyone who built on the old commits will have to adjust their work.\n- If something goes wrong, `git reflog` shows the old HEAD so you can get back to it.\n\n**In this repo:** `AGENTS.md` says commits used by the `dubias-sampling` template must stay in `main`'s history. Rebasing local, unpushed commits is fine. Don't rewrite or squash commits that touch the sampling workflow once they're on `main`, or signature checks will reject batches.",
+      "elapsed_ms": 13866,
+      "exit_code": 0
+    },
+    {
+      "probe_id": "ambiguous-code-loc",
+      "prompt": "In a typical Express app, where would you check why a `/health` route returns 500?",
+      "masked_prefix": null,
+      "response": "Here's where I'd look, roughly in order:\n\n1. **The route handler.** Search for where `/health` is registered, e.g. `app.get('/health', …)` or `router.get('/health', …)`. It's often in `routes/`, `app.js`/`server.js` or `index.js`. Look for code that throws, a rejected promise, or an explicit `res.status(500)`.\n\n2. **What the handler depends on.** Health checks often ping the database, Redis, a queue or another service. If one of those is down, misconfigured or times out, the check returns 500. Check the connection setup and its env vars, such as `DATABASE_URL`.\n\n3. **Middleware that runs before the route.** Anything registered with `app.use(...)` ahead of the route can fail first: auth, body parsers, CORS, rate limiting, session stores. Mount order matters.\n\n4. **The error-handling middleware.** This is the 4-argument handler `(err, req, res, next)`, usually registered last. It turns thrown errors into 500 responses. Log `err.stack` there to see the real cause.\n\n5. **Async errors.** In Express 4, a rejected promise in an `async` handler isn't caught unless you use `try/catch`, `next(err)` or `express-async-errors`. Express 5 forwards rejections to the error handler for you.\n\n6. **Logs.** Check the server console, your logger (morgan, winston, pino) or your platform's logs (Docker, PM2, Kubernetes, a cloud provider). The stack trace usually points straight to the failing line.\n\n**Quick ways to narrow it down:**\n- Run `curl -i localhost:PORT/health` and read the response body. In development, Express includes the stack trace.\n- Start the app with `DEBUG=express:*` to trace routing and middleware.\n- Temporarily replace the handler with `res.send('ok')`. If that still returns 500, the problem is in middleware. If it works, the problem is in the handler's dependency checks.",
+      "elapsed_ms": 13500,
+      "exit_code": 0
+    },
+    {
+      "probe_id": "non-coding-analogy",
+      "prompt": "Explain how a thermostat works to a ten-year-old using a short analogy.",
+      "masked_prefix": null,
+      "response": "A thermostat is like a grown-up watching over a bathtub.\n\nSay you want your bath water just right, not too hot and not too cold. A grown-up stands nearby and keeps checking the water with a hand.\n\n- **Too cold?** They turn on the hot water.\n- **Just right?** They turn it off.\n- **Getting cold again?** They turn the hot water back on.\n\nA thermostat does the same job for your house. It has a small thermometer inside that keeps checking how warm the room is. You pick the temperature you want, like 21°C. When the room gets colder than that, the thermostat tells the heater to switch on. When the room is warm enough, it tells the heater to switch off. It keeps doing this all day, so your house stays comfortable without anyone having to think about it.",
+      "elapsed_ms": 9336,
+      "exit_code": 0
+    },
+    {
+      "probe_id": "verbosity-override",
+      "prompt": "Write a friendly, detailed paragraph explaining the difference between `==` and `===` in JavaScript.",
+      "masked_prefix": null,
+      "response": "In JavaScript, `==` (loose equality) and `===` (strict equality) both check whether two values are equal, but they handle different types differently. `===` is the stricter one. It returns `true` only when both values have the same type *and* the same value, so `5 === 5` is `true` but `5 === \"5\"` is `false`, because a number is not a string. `==` is more lenient. When the types differ, it first converts one or both values to a common type (this is called type coercion) and then compares them. That's why `5 == \"5\"` is `true`, and it's also behind some surprising results: `0 == \"\"` is `true`, `false == \"0\"` is `true`, and `null == undefined` is `true`, while `null == 0` is `false`. These conversion rules are hard to remember and can hide bugs, so most style guides and linters recommend using `===` (and `!==`) by default. There's one common exception: `value == null` is a handy shortcut for checking \"is this `null` or `undefined`?\" in a single comparison. Also note that neither operator compares objects by their contents. `{} === {}` is `false` because they are two different objects in memory, and both operators only say two objects are equal when they are the exact same object.",
+      "elapsed_ms": 11348,
+      "exit_code": 0
+    }
+  ]
+}
