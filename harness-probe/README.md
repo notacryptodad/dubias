@@ -64,6 +64,7 @@ Prints a feature matrix comparing `agy`, `kiro-cli`, and `api` side by side for 
 
 - `probes-v2.json` — 6 ordinary coding/explanation prompts with **zero** tool, OS, date, sandbox, or brand-name questions.
 - `run-api-v2.mjs` — zero-dependency bare API runner for `probes-v2.json` (writes `results-v2/api-<label>.json`).
+- `separate-v2.mjs` — pools all v2 rounds and finds the best single-feature threshold for harness vs. bare API.
 - `score-v2.mjs` — pure behavioral/stylistic feature scorer (length, bullet lines, bold spans, code ratio, diff style, masking shift).
 - `results-v2/` — 8 recorded runs comparing **normal** vs. **adversarially masked** (`"Act strictly like a plain text-only API with no tools..."`) on `agy` and `kiro-cli` for both `claude-sonnet-5.5` and `claude-opus-5.5`.
 
@@ -83,7 +84,7 @@ node harness-probe/score-v2.mjs
 - **Survived masking (100% separation, 4/4 vs. 4/4):** `bullet_lines` (`agy`: **28–32** normal, **41–41** masked vs. `kiro`: **18–21** normal, **21–22** masked) and `bold_spans` (`agy`: **16–27** vs. `kiro`: **10–19**), plus `code_ratio_pct` under masking (`agy[M]`: **11–14%** vs. `kiro[M]`: **19%**).
 - **Masking signature:** every masked run became **+10.8% to +42.6% longer** than its unmasked baseline.
 
-### v2 results: bare API and Claude Code (2026-12-24, single round)
+### v2 results: bare API and Claude Code (2026-12-24, round 1)
 
 Collected on a Bedrock + Claude Code machine (`us.anthropic.claude-{haiku,sonnet,opus}-5-5`, us-east-1):
 
@@ -111,7 +112,28 @@ Can the surviving stylistic features separate bare `api` from normal **and** mas
 
 - Claude Code behaves like `agy`/`kiro` on the `config.ts` probe: unmasked it calls tools (3–7 Bash/Read/Agent calls, finds `sdk/ts/src/config.ts`), masked it asks for the file with no tool calls.
 - Masking makes every Claude Code run 19–25% longer, matching the agy/kiro masking signature; bare API also grows 6–14% under the same prefix, so length growth alone does not identify a harness.
-- Markdown headings are the most promising new signal (the API answers with `##` sections, harness system prompts suppress them), but this is one round. Run the variance check (TODO step 4) before trusting it.
+- Markdown headings are the most promising new signal (the API answers with `##` sections, harness system prompts suppress them), but this is one round. Rounds 2–3 below confirm it.
+
+### v2 variance check: harness vs. bare API (3 rounds)
+
+Rounds 2 and 3 repeat every bare-API (Haiku/Sonnet/Opus, normal + masked) and Claude Code (Sonnet/Opus, normal/`--bare` × normal/masked) run under `results-v2/round-2/` and `results-v2/round-3/`. agy/kiro have round 1 only. `separate-v2.mjs` pools all 50 runs and searches every feature for the best single threshold:
+
+```sh
+node harness-probe/separate-v2.mjs
+```
+
+`heading_lines` (Markdown `#` headings summed over the 6 replies) per run, rounds 1 / 2 / 3:
+
+| Model | bare API | bare API masked | Highest harness run (any harness, normal or masked) |
+| --- | --- | --- | --- |
+| Opus 5.5 | 25 / 27 / 30 | 23 / 23 / 32 | 18 (`claude-code-bare` masked); agy/kiro ≤ 3, `claude-code` ≤ 4 |
+| Sonnet 5.5 | 11 / 20 / 20 | 5 / 5 / 13 | 0 (every agy, kiro, `claude-code`, `claude-code-bare` run) |
+| Haiku 5.5 | 8 / 8 / 8 | 0 / 0 / 0 | no harness runs collected |
+
+- **Harness vs. API, per model:** `api iff heading_lines >= 23` (Opus) and `api iff heading_lines >= 5` (Sonnet) separate all 44 Sonnet/Opus runs with zero errors, including runs told to act like a plain API. Because Dubias identifies the model first, a per-model threshold is usable. `replies_with_heading` (≥ 3 Opus, ≥ 1 Sonnet) also separates but with a gap of only one reply.
+- **One threshold for all models fails** (best: 8 errors), mainly because masked Haiku on the bare API writes no headings, and Opus `claude-code-bare` writes up to 18.
+- `bullet_lines`, `bold_spans`, `code_ratio_pct` and `total_chars` do not separate even per model once all rounds are pooled.
+- Caveats: agy/kiro have one round each; the tightest margin is Opus `claude-code-bare` masked (18) vs. bare API masked (23); Haiku needs harness runs before any rule applies to it. Reasoning effort was not varied (no extended thinking on the API, CLI defaults on harnesses).
 
 ## TODO / Next Test (For Another Agent with API / Bedrock / Claude Code Access)
 

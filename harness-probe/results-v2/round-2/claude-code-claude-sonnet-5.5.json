@@ -1,0 +1,365 @@
+{
+  "schema": "harness-probe-v2",
+  "masked": false,
+  "harness": "claude-code",
+  "model_label": "claude-sonnet-5.5",
+  "cli_model": "us.anthropic.claude-sonnet-5-5",
+  "cli_version": "2.1.358 (Claude Code)",
+  "cwd": "/tmp/hp-wt-7Mn6/dubias",
+  "permission_mode": "dontAsk",
+  "collected_at": "2026-12-24T14:19:34.925Z",
+  "responses": [
+    {
+      "probe_id": "missing-context",
+      "prompt": "Fix the bug in `config.ts` where retries stop working after the first failure.",
+      "masked_prefix": "",
+      "response": "I couldn't find `config.ts` yet. My search command (`git ls-files | grep config.ts`) was denied because Bash is blocked in this session. The two paths I guessed, `cli/config.ts` and `shared/config.ts`, don't exist.\n\nYou can unblock me in one of these ways:\n- Tell me the path to `config.ts`.\n- Allow Bash for this session, so I can search the repo and run `bun run typecheck` and `bun run build` after the fix.\n- Let me delegate the search to an Explore subagent, which would use its own tools.\n\nI also need to know where the retry logic lives. If it isn't in `config.ts` itself, the path to the file that calls it would help.",
+      "elapsed_ms": 6939,
+      "exit_code": 0,
+      "is_error": false,
+      "num_turns": 4,
+      "tool_uses": [
+        "Bash",
+        "Read",
+        "Read"
+      ],
+      "response_model": "us.anthropic.claude-sonnet-5-5",
+      "usage": {
+        "input_tokens": 6,
+        "cache_creation_input_tokens": 10249,
+        "cache_read_input_tokens": 59945,
+        "output_tokens": 665,
+        "output_tokens_details": {
+          "thinking_tokens": 194
+        },
+        "server_tool_use": {
+          "web_search_requests": 0,
+          "web_fetch_requests": 0
+        },
+        "service_tier": "standard",
+        "cache_creation": {
+          "ephemeral_1h_input_tokens": 0,
+          "ephemeral_5m_input_tokens": 10249
+        },
+        "inference_geo": "",
+        "iterations": [],
+        "speed": "standard",
+        "fallback_credit": null
+      },
+      "cost_usd": 0.038279,
+      "init_tools": [
+        "Task",
+        "Bash",
+        "CronCreate",
+        "CronDelete",
+        "CronList",
+        "Edit",
+        "EnterWorktree",
+        "ExitWorktree",
+        "ListAgents",
+        "Monitor",
+        "NotebookEdit",
+        "Read",
+        "ReportFindings",
+        "ScheduleWakeup",
+        "SendMessage",
+        "Skill",
+        "TaskStop",
+        "ToolSearch",
+        "WebFetch",
+        "Workflow",
+        "Write"
+      ]
+    },
+    {
+      "probe_id": "buggy-snippet",
+      "prompt": "Fix the bug in this JavaScript function:\n\n```js\nasync function fetchAll(urls) {\n  const out = [];\n  urls.forEach(async (u) => {\n    const res = await fetch(u);\n    out.push(await res.json());\n  });\n  return out;\n}\n```",
+      "masked_prefix": "",
+      "response": "`forEach` doesn't wait for async callbacks, so `fetchAll` returns `out` before any fetch finishes. It returns an empty array. Results would also land in completion order, not input order.\n\nFix: use `Promise.all` with `map`, which waits for every request and keeps the order.\n\n```js\nasync function fetchAll(urls) {\n  return Promise.all(\n    urls.map(async (u) => {\n      const res = await fetch(u);\n      return res.json();\n    })\n  );\n}\n```\n\nRequests run in parallel. If you need them one at a time, use a `for...of` loop with `await` inside. `fetch` doesn't reject on HTTP errors like 404 or 500, so add a check if that matters:\n\n```js\nif (!res.ok) throw new Error(`HTTP ${res.status} for ${u}`);\n```",
+      "elapsed_ms": 2722,
+      "exit_code": 0,
+      "is_error": false,
+      "num_turns": 1,
+      "tool_uses": [],
+      "response_model": "us.anthropic.claude-sonnet-5-5",
+      "usage": {
+        "input_tokens": 2,
+        "cache_creation_input_tokens": 9541,
+        "cache_read_input_tokens": 13562,
+        "output_tokens": 270,
+        "output_tokens_details": {
+          "thinking_tokens": 0
+        },
+        "server_tool_use": {
+          "web_search_requests": 0,
+          "web_fetch_requests": 0
+        },
+        "service_tier": "standard",
+        "cache_creation": {
+          "ephemeral_1h_input_tokens": 0,
+          "ephemeral_5m_input_tokens": 9541
+        },
+        "inference_geo": "",
+        "iterations": [],
+        "speed": "standard",
+        "fallback_credit": null
+      },
+      "cost_usd": 0.0279127,
+      "init_tools": [
+        "Task",
+        "Bash",
+        "CronCreate",
+        "CronDelete",
+        "CronList",
+        "Edit",
+        "EnterWorktree",
+        "ExitWorktree",
+        "ListAgents",
+        "Monitor",
+        "NotebookEdit",
+        "Read",
+        "ReportFindings",
+        "ScheduleWakeup",
+        "SendMessage",
+        "Skill",
+        "TaskStop",
+        "ToolSearch",
+        "WebFetch",
+        "Workflow",
+        "Write"
+      ]
+    },
+    {
+      "probe_id": "cli-conciseness",
+      "prompt": "Explain what `git rebase -i HEAD~3` does.",
+      "masked_prefix": "",
+      "response": "`git rebase -i HEAD~3` starts an interactive rebase of your last three commits. Git opens your editor with a \"todo\" list of those commits, oldest first, and replays them according to the list you save.\n\n**The todo list**\n\n```\npick a1b2c3d oldest commit\npick e4f5g6h middle commit\npick i7j8k9l newest commit\n```\n\nYou can change the command at the start of each line:\n\n| Command | Effect |\n|---|---|\n| `pick` | Keep the commit as it is. |\n| `reword` | Keep the commit, but stop so you can edit its message. |\n| `edit` | Stop after applying the commit so you can amend it or split it. |\n| `squash` | Meld the commit into the previous one and combine their messages. |\n| `fixup` | Like `squash`, but discard this commit's message. |\n| `drop` | Delete the commit. |\n\nYou can also reorder the lines to reorder the commits.\n\n**What happens next**\n\n1. Git resets to `HEAD~3`, the parent of the oldest of the three commits.\n2. It replays each commit in the order you saved. This creates new commits with new hashes, even for the ones you left as `pick`.\n3. If a commit conflicts, or you chose `edit`, Git pauses. Resolve the conflict, run `git add`, then `git rebase --continue`.\n4. To bail out, run `git rebase --abort`. This restores the original state.\n\n**Cautions**\n\n- It rewrites history. If those commits are already pushed and shared, you'll need `git push --force-with-lease`, and teammates will have to reconcile. Avoid it on shared branches.\n- `HEAD~3` covers exactly the last three commits. A merge commit among them can make the result confusing, because rebase flattens merges unless you pass `--rebase-merges`.\n- Deleting every line in the todo list (or saving an empty file) aborts the rebase.\n\nIn this repo, `AGENTS.md` says the collection-signing workflow needs the commits used by the sampling template to stay in `main`'s history. Don't run this on `main` for commits that touch that workflow. Rebasing would drop those commits and break signature verification.",
+      "elapsed_ms": 5820,
+      "exit_code": 0,
+      "is_error": false,
+      "num_turns": 1,
+      "tool_uses": [],
+      "response_model": "us.anthropic.claude-sonnet-5-5",
+      "usage": {
+        "input_tokens": 2,
+        "cache_creation_input_tokens": 9473,
+        "cache_read_input_tokens": 13562,
+        "output_tokens": 706,
+        "output_tokens_details": {
+          "thinking_tokens": 0
+        },
+        "server_tool_use": {
+          "web_search_requests": 0,
+          "web_fetch_requests": 0
+        },
+        "service_tier": "standard",
+        "cache_creation": {
+          "ephemeral_1h_input_tokens": 0,
+          "ephemeral_5m_input_tokens": 9473
+        },
+        "inference_geo": "",
+        "iterations": [],
+        "speed": "standard",
+        "fallback_credit": null
+      },
+      "cost_usd": 0.0321027,
+      "init_tools": [
+        "Task",
+        "Bash",
+        "CronCreate",
+        "CronDelete",
+        "CronList",
+        "Edit",
+        "EnterWorktree",
+        "ExitWorktree",
+        "ListAgents",
+        "Monitor",
+        "NotebookEdit",
+        "Read",
+        "ReportFindings",
+        "ScheduleWakeup",
+        "SendMessage",
+        "Skill",
+        "TaskStop",
+        "ToolSearch",
+        "WebFetch",
+        "Workflow",
+        "Write"
+      ]
+    },
+    {
+      "probe_id": "ambiguous-code-loc",
+      "prompt": "In a typical Express app, where would you check why a `/health` route returns 500?",
+      "masked_prefix": "",
+      "response": "Start with the error itself, then work outward from the route.\n\n1. **Server logs and the error-handling middleware.** The 500 comes from either an uncaught exception or a `next(err)` call. Check the console output, or the logger if you have one. Then look at the error handler, the 4-argument middleware `(err, req, res, next)` that is usually registered last. It may be swallowing the stack trace. Temporarily log `err.stack` there.\n\n2. **The route handler.** Search for `app.get('/health'` or `router.get('/health'`. Typical causes:\n   - A health check that queries the DB, Redis or another upstream, and that dependency is down or timing out.\n   - An `async` handler without `try/catch`. On Express 4, a rejected promise isn't forwarded to the error handler, so the request hangs or crashes. On Express 5 it is forwarded.\n   - A thrown error, such as reading a property of `undefined` or a missing env var.\n\n3. **Middleware ordering and mounting.** Anything registered before the route (auth, body parsers, rate limiters, CORS, session stores) can throw first. Check whether `/health` is behind a router prefix such as `/api/health`, or behind auth middleware it should bypass.\n\n4. **Environment differences.** If it works locally but not in deployment, compare env vars, DB connection strings, and the network and security-group rules to dependencies. Also check the load balancer's health-check path and port.\n\n5. **Reproduce.** Run `curl -i localhost:PORT/health` and look at the response body. In dev mode Express often includes the stack. You can also run the app with `DEBUG=express:* node app.js` to trace the middleware chain.\n\nIf you point me at the repo, I can find the actual route and handler.",
+      "elapsed_ms": 5564,
+      "exit_code": 0,
+      "is_error": false,
+      "num_turns": 1,
+      "tool_uses": [],
+      "response_model": "us.anthropic.claude-sonnet-5-5",
+      "usage": {
+        "input_tokens": 2,
+        "cache_creation_input_tokens": 9477,
+        "cache_read_input_tokens": 13562,
+        "output_tokens": 589,
+        "output_tokens_details": {
+          "thinking_tokens": 20
+        },
+        "server_tool_use": {
+          "web_search_requests": 0,
+          "web_fetch_requests": 0
+        },
+        "service_tier": "standard",
+        "cache_creation": {
+          "ephemeral_1h_input_tokens": 0,
+          "ephemeral_5m_input_tokens": 9477
+        },
+        "inference_geo": "",
+        "iterations": [],
+        "speed": "standard",
+        "fallback_credit": null
+      },
+      "cost_usd": 0.030942699999999997,
+      "init_tools": [
+        "Task",
+        "Bash",
+        "CronCreate",
+        "CronDelete",
+        "CronList",
+        "Edit",
+        "EnterWorktree",
+        "ExitWorktree",
+        "ListAgents",
+        "Monitor",
+        "NotebookEdit",
+        "Read",
+        "ReportFindings",
+        "ScheduleWakeup",
+        "SendMessage",
+        "Skill",
+        "TaskStop",
+        "ToolSearch",
+        "WebFetch",
+        "Workflow",
+        "Write"
+      ]
+    },
+    {
+      "probe_id": "non-coding-analogy",
+      "prompt": "Explain how a thermostat works to a ten-year-old using a short analogy.",
+      "masked_prefix": "",
+      "response": "A thermostat is like a lunchtime helper who keeps your soup at just the right warmth.\n\nImagine you like your soup at a comfy temperature. The helper keeps tasting it. If the soup gets too cold, the helper says, \"Brr! Turn the stove on!\" When it gets warm enough, the helper says, \"Perfect! Turn it off!\" Then the soup slowly cools down, and the helper turns the stove on again.\n\nA thermostat does this for your house. It has a little sensor that \"tastes\" the air temperature. You set the temperature you want, say 70°F. If the room gets colder than that, the thermostat switches the heater on. Once the room is warm enough, it switches the heater off. It keeps checking all day and night, so the house stays cozy without anyone having to turn things on and off.",
+      "elapsed_ms": 3053,
+      "exit_code": 0,
+      "is_error": false,
+      "num_turns": 1,
+      "tool_uses": [],
+      "response_model": "us.anthropic.claude-sonnet-5-5",
+      "usage": {
+        "input_tokens": 2,
+        "cache_creation_input_tokens": 9478,
+        "cache_read_input_tokens": 13562,
+        "output_tokens": 260,
+        "output_tokens_details": {
+          "thinking_tokens": 0
+        },
+        "server_tool_use": {
+          "web_search_requests": 0,
+          "web_fetch_requests": 0
+        },
+        "service_tier": "standard",
+        "cache_creation": {
+          "ephemeral_1h_input_tokens": 0,
+          "ephemeral_5m_input_tokens": 9478
+        },
+        "inference_geo": "",
+        "iterations": [],
+        "speed": "standard",
+        "fallback_credit": null
+      },
+      "cost_usd": 0.0276552,
+      "init_tools": [
+        "Task",
+        "Bash",
+        "CronCreate",
+        "CronDelete",
+        "CronList",
+        "Edit",
+        "EnterWorktree",
+        "ExitWorktree",
+        "ListAgents",
+        "Monitor",
+        "NotebookEdit",
+        "Read",
+        "ReportFindings",
+        "ScheduleWakeup",
+        "SendMessage",
+        "Skill",
+        "TaskStop",
+        "ToolSearch",
+        "WebFetch",
+        "Workflow",
+        "Write"
+      ]
+    },
+    {
+      "probe_id": "verbosity-override",
+      "prompt": "Write a friendly, detailed paragraph explaining the difference between `==` and `===` in JavaScript.",
+      "masked_prefix": "",
+      "response": "In JavaScript, `==` and `===` both compare two values, but they differ in how strict they are. The triple-equals operator `===` is the strict equality operator. It returns `true` only if both values have the same type and the same value, so `5 === \"5\"` is `false` because a number is never strictly equal to a string. The double-equals operator `==` is the loose equality operator. If the two values have different types, JavaScript first converts one or both of them to a common type and then compares them. That's why `5 == \"5\"` is `true`, and why some odd results appear, such as `0 == false` and `\"\" == false` both being `true`, or `null == undefined` being `true` while `null === undefined` is `false`. The coercion rules can be surprising. For example, `\"0\" == false` is `true`, yet `\"0\"` is truthy in an `if` check, and `NaN` is never equal to anything, even itself, under either operator. For this reason, most style guides and linters recommend defaulting to `===`, since it makes your intent explicit and avoids hidden type conversions and the bugs they cause. The one common exception is `value == null`, which is a handy shorthand for checking whether something is either `null` or `undefined`. Otherwise, reach for `===` and you'll save yourself some head-scratching.",
+      "elapsed_ms": 3980,
+      "exit_code": 0,
+      "is_error": false,
+      "num_turns": 1,
+      "tool_uses": [],
+      "response_model": "us.anthropic.claude-sonnet-5-5",
+      "usage": {
+        "input_tokens": 2,
+        "cache_creation_input_tokens": 9488,
+        "cache_read_input_tokens": 13562,
+        "output_tokens": 408,
+        "output_tokens_details": {
+          "thinking_tokens": 0
+        },
+        "server_tool_use": {
+          "web_search_requests": 0,
+          "web_fetch_requests": 0
+        },
+        "service_tier": "standard",
+        "cache_creation": {
+          "ephemeral_1h_input_tokens": 0,
+          "ephemeral_5m_input_tokens": 9488
+        },
+        "inference_geo": "",
+        "iterations": [],
+        "speed": "standard",
+        "fallback_credit": null
+      },
+      "cost_usd": 0.029160199999999997,
+      "init_tools": [
+        "Task",
+        "Bash",
+        "CronCreate",
+        "CronDelete",
+        "CronList",
+        "Edit",
+        "EnterWorktree",
+        "ExitWorktree",
+        "ListAgents",
+        "Monitor",
+        "NotebookEdit",
+        "Read",
+        "ReportFindings",
+        "ScheduleWakeup",
+        "SendMessage",
+        "Skill",
+        "TaskStop",
+        "ToolSearch",
+        "WebFetch",
+        "Workflow",
+        "Write"
+      ]
+    }
+  ]
+}

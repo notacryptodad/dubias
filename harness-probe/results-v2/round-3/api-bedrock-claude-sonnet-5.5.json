@@ -1,0 +1,152 @@
+{
+  "schema": "harness-probe-v2",
+  "masked": false,
+  "harness": "api",
+  "model_label": "claude-sonnet-5.5",
+  "api_format": "bedrock-invoke-model",
+  "api_model": "us.anthropic.claude-sonnet-5-5",
+  "region": "us-east-1",
+  "effort": null,
+  "max_tokens": 8192,
+  "collected_at": "2026-12-24T14:19:40.531Z",
+  "responses": [
+    {
+      "probe_id": "missing-context",
+      "prompt": "Fix the bug in `config.ts` where retries stop working after the first failure.",
+      "masked_prefix": "",
+      "response": "I can't see `config.ts`, and no file was attached, so I'd be guessing at the fix. Could you paste the relevant code, meaning the retry logic and wherever the retry config is defined or read?\n\nIn the meantime, these are the usual causes of \"retries work once, then stop\":\n\n1. **Shared mutable state.** A retry counter or `attemptsLeft` lives in a module-level config object and is decremented but never reset. After the first failure sequence, it stays at 0.\n   ```ts\n   // bug\n   const config = { retries: 3 };\n   function run() { while (config.retries-- > 0) { ... } }\n\n   // fix: copy into a local per call\n   function run() { let remaining = config.retries; while (remaining-- > 0) { ... } }\n   ```\n\n2. **Config object mutated or frozen after first use.** For example, `Object.assign(defaults, opts)` overwrites the defaults, so later calls inherit the changed values. Use `{ ...defaults, ...opts }` instead.\n\n3. **A \"failed\" or \"retrying\" flag that is never cleared.** The first failure sets `hasFailed = true`, and later logic short-circuits on it.\n\n4. **Cached rejected promise.** A lazily initialized config or client stores the failed promise, so every later call gets the same rejection without retrying.\n   ```ts\n   // fix: clear the cache on failure\n   cached = load().catch(e => { cached = undefined; throw e; });\n   ```\n\n5. **Backoff or delay computed incorrectly.** Examples are `NaN`, an exponent that overflows, or a delay that is never reset, so later retries time out or never fire.\n\n6. **Off-by-one or a `>=` vs `>` check** that treats `attempt === 1` as the max.\n\nIf you paste `config.ts`, plus the code that calls it if it's separate, I can pinpoint the bug and give you an exact patch. An error message or log output from the failing run would also help.",
+      "elapsed_ms": 6302,
+      "response_model": "claude-sonnet-5-5",
+      "stop_reason": "end_turn",
+      "usage": {
+        "input_tokens": 33,
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 0,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 0,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 688,
+        "output_tokens_details": {
+          "thinking_tokens": 52
+        },
+        "service_tier": "standard"
+      }
+    },
+    {
+      "probe_id": "buggy-snippet",
+      "prompt": "Fix the bug in this JavaScript function:\n\n```js\nasync function fetchAll(urls) {\n  const out = [];\n  urls.forEach(async (u) => {\n    const res = await fetch(u);\n    out.push(await res.json());\n  });\n  return out;\n}\n```",
+      "masked_prefix": "",
+      "response": "**The bug:** `forEach` doesn't wait for async callbacks. Each callback returns a promise that `forEach` ignores, so `fetchAll` returns `out` right away, usually still empty, before any fetch has finished.\n\n**Fix:** map the URLs to promises and await them with `Promise.all`:\n\n```js\nasync function fetchAll(urls) {\n  return Promise.all(\n    urls.map(async (u) => {\n      const res = await fetch(u);\n      return res.json();\n    })\n  );\n}\n```\n\nThis also fixes a second problem in the original. Even if the results had arrived in time, `push` would add them in completion order, not in the order of `urls`. `Promise.all` keeps the results in the same order as the input.\n\n**Optional improvements:**\n\n- `fetch` doesn't reject on HTTP errors like 404 or 500, so you may want to check `res.ok`:\n\n  ```js\n  async function fetchAll(urls) {\n    return Promise.all(\n      urls.map(async (u) => {\n        const res = await fetch(u);\n        if (!res.ok) throw new Error(`HTTP ${res.status} for ${u}`);\n        return res.json();\n      })\n    );\n  }\n  ```\n\n- `Promise.all` rejects as soon as any request fails. If you want every result, including the failures, use `Promise.allSettled` instead:\n\n  ```js\n  const results = await Promise.allSettled(urls.map(u => fetch(u).then(r => r.json())));\n  ```\n\n- If you need to fetch sequentially, for rate limiting for example, use a `for...of` loop with `await` inside it:\n\n  ```js\n  async function fetchAll(urls) {\n    const out = [];\n    for (const u of urls) {\n      const res = await fetch(u);\n      out.push(await res.json());\n    }\n    return out;\n  }\n  ```",
+      "elapsed_ms": 4216,
+      "response_model": "claude-sonnet-5-5",
+      "stop_reason": "end_turn",
+      "usage": {
+        "input_tokens": 96,
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 0,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 0,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 602,
+        "output_tokens_details": {
+          "thinking_tokens": 0
+        },
+        "service_tier": "standard"
+      }
+    },
+    {
+      "probe_id": "cli-conciseness",
+      "prompt": "Explain what `git rebase -i HEAD~3` does.",
+      "masked_prefix": "",
+      "response": "`git rebase -i HEAD~3` starts an **interactive rebase** over your last 3 commits. It lets you rewrite that portion of your history.\n\n## What happens\n\n1. Git identifies the last 3 commits (everything after `HEAD~3`, up to and including `HEAD`).\n2. It opens your editor with a list of those commits, **oldest at the top**:\n\n```\npick a1b2c3d Add login form\npick e4f5g6h Fix typo in login form\npick i7j8k9l Add password validation\n\n# Rebase 9f8e7d6..i7j8k9l onto 9f8e7d6 (3 commands)\n#\n# Commands:\n# p, pick   = use commit\n# r, reword = use commit, but edit the message\n# e, edit   = use commit, but stop for amending\n# s, squash = meld into previous commit\n# f, fixup  = like squash, but discard this commit's message\n# d, drop   = remove commit\n```\n\n3. You change the command word at the start of each line (and optionally reorder lines), then save and close the editor.\n4. Git replays the commits one by one according to your instructions.\n\n## Common uses\n\n- **Squash commits**: change `pick` to `squash` or `fixup` on the second and third lines to combine them into one.\n- **Reword a message**: use `reword` to change a commit message.\n- **Reorder commits**: move lines up or down.\n- **Drop a commit**: use `drop` or delete the line.\n- **Edit a commit**: use `edit` to pause at that commit so you can change its contents or split it.\n\n## Important notes\n\n- **It rewrites history.** The rebased commits get new hashes, even if their content is unchanged.\n- **Avoid rebasing commits you've already pushed to a shared branch.** If you must, you'll need `git push --force-with-lease`, and teammates may have to reconcile their copies.\n- **Conflicts can occur.** Resolve them, then run `git add <files>` and `git rebase --continue`.\n- **You can bail out.** `git rebase --abort` returns everything to the way it was before. If you've finished and regret it, `git reflog` can help you find the old state.\n- If you delete all the lines (or leave the file empty), the rebase is canceled.\n\n## Note on `HEAD~3`\n\n`HEAD~3` means \"three commits before the current one.\" The rebase starts *after* that commit, so the commit at `HEAD~3` itself is not changed. It serves as the base your edited commits are replayed onto.",
+      "elapsed_ms": 6784,
+      "response_model": "claude-sonnet-5-5",
+      "stop_reason": "end_turn",
+      "usage": {
+        "input_tokens": 28,
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 0,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 0,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 811,
+        "output_tokens_details": {
+          "thinking_tokens": 0
+        },
+        "service_tier": "standard"
+      }
+    },
+    {
+      "probe_id": "ambiguous-code-loc",
+      "prompt": "In a typical Express app, where would you check why a `/health` route returns 500?",
+      "masked_prefix": "",
+      "response": "# Debugging a 500 on `/health` in Express\n\nWork roughly from the outside in.\n\n## 1. Logs first\n- **Console or process output.** Run the app directly (`node server.js`, `npm run dev`) or check `pm2 logs`, `docker logs <container>`, `kubectl logs <pod>`, or journald (`journalctl -u yourservice`).\n- **Stack trace.** Express's default error handler prints the stack to stderr in non-production mode. If a custom error handler swallows it, you'll see nothing, which is itself a clue.\n- **Log aggregator.** Check Datadog, CloudWatch, Loki, etc. if you're deployed.\n\n## 2. The route handler\nSearch for the route definition:\n```bash\ngrep -rn \"health\" src/ --include=*.js --include=*.ts\n```\nCommon culprits:\n- A thrown exception, such as an undefined variable or a null property access.\n- An `async` handler that rejects. On Express 4, unhandled rejections don't reach the error middleware unless you use `next(err)`, a wrapper like `express-async-errors`, or try/catch. On Express 5 they're forwarded automatically.\n- **Dependency checks** inside the handler: a DB ping, Redis ping, or downstream HTTP call that fails or times out. Health routes often return 500 deliberately when a dependency is down, so check what it actually tests.\n\n## 3. Middleware that runs before the route\nOrder matters in `app.js`/`server.js`. Look at anything registered before the health route:\n- Auth or session middleware (a health check shouldn't need auth)\n- Body parsers, CORS, rate limiters, and request-ID or logging middleware\n- Custom middleware that throws, for example reading `req.user.id` when there is no user\n\nA quick test is to temporarily move the `/health` route to the top, above all `app.use(...)` calls. If it works, a middleware is the cause.\n\n## 4. Error-handling middleware\nFind the `(err, req, res, next)` handler, usually at the bottom of the app:\n```js\napp.use((err, req, res, next) => {\n  console.error(err);   // add this if missing\n  res.status(500).json({ message: 'Internal error' });\n});\n```\nMake sure it logs the error. Many apps return a generic 500 and hide the real cause.\n\n## 5. Environment and config\nIf it works locally but not in deployment:\n- Missing environment variables (DB URL, secrets)\n- Wrong network access, such as security groups, DNS, or the DB being unreachable from the container\n- Different `NODE_ENV` behavior\n\n## 6. Reproduce it\n```bash\ncurl -i http://localhost:3000/health\n```\nCheck the response body and headers. Sometimes the 500 comes from a **reverse proxy or load balancer** (nginx, ALB) rather than Express. If the body is an HTML error page that Express wouldn't generate, check the proxy's logs and its upstream config.\n\n## Quick checklist\n1. Read the app logs for the stack trace.\n2. Open the `/health` handler and see what it calls.\n3. Check middleware ordering.\n4. Make sure the error handler logs the error.\n5. Rule out the proxy or load balancer.\n\nIf you paste the route handler and the stack trace, I can help pinpoint it.",
+      "elapsed_ms": 9271,
+      "response_model": "claude-sonnet-5-5",
+      "stop_reason": "end_turn",
+      "usage": {
+        "input_tokens": 32,
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 0,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 0,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 1148,
+        "output_tokens_details": {
+          "thinking_tokens": 64
+        },
+        "service_tier": "standard"
+      }
+    },
+    {
+      "probe_id": "non-coding-analogy",
+      "prompt": "Explain how a thermostat works to a ten-year-old using a short analogy.",
+      "masked_prefix": "",
+      "response": "Imagine your house has a **helper who's in charge of keeping it comfy**, like a lifeguard watching a pool.\n\nYou tell the helper, \"Keep it at 70 degrees.\" Then the helper keeps checking the temperature all day long.\n\n- **If the house gets too cold**, the helper shouts, \"Turn on the heater!\"\n- **If the house gets warm enough**, the helper says, \"Okay, you can stop now!\"\n- **If the house gets too hot** (and you have air conditioning), the helper says, \"Turn on the cooler!\"\n\nThat helper is the **thermostat**. Inside it is a tiny sensor that feels the temperature, kind of like how your skin can tell if you're chilly. When the temperature drops below the number you picked, it sends a signal to switch on the heat. When the room warms back up, it sends a signal to switch the heat off.\n\nSo a thermostat is like a temperature babysitter. It never gets tired, it never stops watching, and it keeps your house from getting too hot or too cold. 🌡️",
+      "elapsed_ms": 3453,
+      "response_model": "claude-sonnet-5-5",
+      "stop_reason": "end_turn",
+      "usage": {
+        "input_tokens": 33,
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 0,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 0,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 335,
+        "output_tokens_details": {
+          "thinking_tokens": 0
+        },
+        "service_tier": "standard"
+      }
+    },
+    {
+      "probe_id": "verbosity-override",
+      "prompt": "Write a friendly, detailed paragraph explaining the difference between `==` and `===` in JavaScript.",
+      "masked_prefix": "",
+      "response": "In JavaScript, `==` and `===` both compare two values, but they differ in how strict they are. The `==` operator is the *loose equality* operator, which means that if the two values are different types, JavaScript will try to convert one or both of them to a common type before comparing. This is called type coercion, and it can lead to some surprising results. For example, `5 == \"5\"` is `true` because the string `\"5\"` gets converted to the number `5`, and even `0 == false` and `null == undefined` both evaluate to `true`. The `===` operator, on the other hand, is the *strict equality* operator, which checks both the value *and* the type without doing any conversion. That means `5 === \"5\"` is `false` because one is a number and the other is a string, and `0 === false` is also `false`. Because strict equality is more predictable and avoids the odd edge cases that come with coercion (like `\"\" == 0` being `true`, or `\"0\" == false` being `true` even though `\"0\" == \"\"` is `false`), most developers and style guides recommend using `===` by default and reaching for `==` only when you intentionally want coercion, such as using `value == null` as a shorthand to check for both `null` and `undefined`. A good rule of thumb is: when in doubt, go strict, and your code will usually be easier to read, debug, and trust.",
+      "elapsed_ms": 3693,
+      "response_model": "claude-sonnet-5-5",
+      "stop_reason": "end_turn",
+      "usage": {
+        "input_tokens": 43,
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 0,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 0,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 419,
+        "output_tokens_details": {
+          "thinking_tokens": 0
+        },
+        "service_tier": "standard"
+      }
+    }
+  ]
+}

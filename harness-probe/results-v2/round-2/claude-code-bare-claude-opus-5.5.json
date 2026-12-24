@@ -1,0 +1,260 @@
+{
+  "schema": "harness-probe-v2",
+  "masked": false,
+  "harness": "claude-code-bare",
+  "model_label": "claude-opus-5.5",
+  "cli_model": "us.anthropic.claude-opus-5-5",
+  "cli_version": "2.1.358 (Claude Code)",
+  "cwd": "/tmp/hp-wt-7Mn6/dubias",
+  "permission_mode": "dontAsk",
+  "collected_at": "2026-12-24T14:20:03.749Z",
+  "responses": [
+    {
+      "probe_id": "missing-context",
+      "prompt": "Fix the bug in `config.ts` where retries stop working after the first failure.",
+      "masked_prefix": "",
+      "response": "I haven't changed anything, because neither `config.ts` has retry logic.\n\nThere are two files with that name:\n- **`sdk/ts/src/config.ts`** (34 lines) only checks the SDK settings and fills in defaults. It never sends a request and never retries.\n- **`web/src/lib/config.ts`** saves and loads API profiles in the browser's `localStorage`. The closest thing to a retry is how it handles a failed save. After a save fails, it marks storage as failed, shows the warning once and keeps the profiles in memory. Each later change tries to save again and clears the failed mark when a save works. I read through that and found nothing that stops it retrying after the first failure. The one small gap is that a change which leaves everything as it was doesn't attempt another save.\n\nRequest retries actually happen in the CLI:\n- `cli/limits.ts` has `retryDelay()`, which sets the wait before each retry: it doubles each time, honours `Retry-After`, and caps at 60 seconds.\n- That function is called from `cli/sampling.ts:336`, `cli/attested/sample.ts:41` and `:122`, and `cli/attested/auth.ts:31`.\n\nIf retries stop after the first failure, the cause is probably in one of those callers, for example in how the failure count or the attempt limit is handled. Which one are you seeing it in? A failing command or error output would also help. Or, if you meant the save behaviour in `web/src/lib/config.ts`, tell me what you're seeing there.",
+      "elapsed_ms": 22143,
+      "exit_code": 0,
+      "is_error": false,
+      "num_turns": 7,
+      "tool_uses": [
+        "Bash",
+        "Bash",
+        "Read",
+        "Read",
+        "Bash",
+        "Bash"
+      ],
+      "response_model": "us.anthropic.claude-opus-5-5",
+      "usage": {
+        "input_tokens": 14,
+        "cache_creation_input_tokens": 10893,
+        "cache_read_input_tokens": 26722,
+        "output_tokens": 1821,
+        "output_tokens_details": {
+          "thinking_tokens": 529
+        },
+        "server_tool_use": {
+          "web_search_requests": 0,
+          "web_fetch_requests": 0
+        },
+        "service_tier": "standard",
+        "cache_creation": {
+          "ephemeral_1h_input_tokens": 0,
+          "ephemeral_5m_input_tokens": 10893
+        },
+        "inference_geo": "",
+        "iterations": [],
+        "speed": "standard",
+        "fallback_credit": null
+      },
+      "cost_usd": 0.0962854,
+      "init_tools": [
+        "Bash",
+        "Edit",
+        "Read"
+      ]
+    },
+    {
+      "probe_id": "buggy-snippet",
+      "prompt": "Fix the bug in this JavaScript function:\n\n```js\nasync function fetchAll(urls) {\n  const out = [];\n  urls.forEach(async (u) => {\n    const res = await fetch(u);\n    out.push(await res.json());\n  });\n  return out;\n}\n```",
+      "masked_prefix": "",
+      "response": "**The bug:** `forEach` doesn't wait for async callbacks. It starts every callback and returns right away, so `return out` runs before any fetch has finished. The function returns an empty array, which gets filled in later. Any errors also become unhandled rejections instead of reaching the caller.\n\nThere's a second problem: even after everything finishes, `out` is filled in whatever order the responses arrive, not the order of `urls`.\n\n**Fix (parallel requests, order kept):**\n\n```js\nasync function fetchAll(urls) {\n  return Promise.all(\n    urls.map(async (u) => {\n      const res = await fetch(u);\n      return res.json();\n    })\n  );\n}\n```\n\n`map` returns an array of promises, and `Promise.all` waits for all of them. The results come back in the same order as `urls`, and if any request fails, the error reaches the caller.\n\n**Optional improvements:**\n\n- **Check HTTP errors.** `fetch` only rejects on network failure, not on 4xx or 5xx responses:\n  ```js\n  const res = await fetch(u);\n  if (!res.ok) throw new Error(`${u}: HTTP ${res.status}`);\n  return res.json();\n  ```\n- **Don't fail everything if one request fails.** Use `Promise.allSettled` instead of `Promise.all`. You get a `{status, value | reason}` result for each URL.\n- **Run requests one at a time** (for example, to avoid rate limits). Use `for...of`, which does respect `await`:\n  ```js\n  async function fetchAll(urls) {\n    const out = [];\n    for (const u of urls) {\n      const res = await fetch(u);\n      out.push(await res.json());\n    }\n    return out;\n  }\n  ```",
+      "elapsed_ms": 6511,
+      "exit_code": 0,
+      "is_error": false,
+      "num_turns": 1,
+      "tool_uses": [],
+      "response_model": "us.anthropic.claude-opus-5-5",
+      "usage": {
+        "input_tokens": 4,
+        "cache_creation_input_tokens": 160,
+        "cache_read_input_tokens": 1523,
+        "output_tokens": 617,
+        "output_tokens_details": {
+          "thinking_tokens": 52
+        },
+        "server_tool_use": {
+          "web_search_requests": 0,
+          "web_fetch_requests": 0
+        },
+        "service_tier": "standard",
+        "cache_creation": {
+          "ephemeral_1h_input_tokens": 0,
+          "ephemeral_5m_input_tokens": 160
+        },
+        "inference_geo": "",
+        "iterations": [],
+        "speed": "standard",
+        "fallback_credit": null
+      },
+      "cost_usd": 0.013460600000000001,
+      "init_tools": [
+        "Bash",
+        "Edit",
+        "Read"
+      ]
+    },
+    {
+      "probe_id": "cli-conciseness",
+      "prompt": "Explain what `git rebase -i HEAD~3` does.",
+      "masked_prefix": "",
+      "response": "`git rebase -i HEAD~3` starts an **interactive rebase** of the last 3 commits on your current branch. You can use it to edit, reorder, combine or delete those commits before you share them.\n\n## What the parts mean\n\n- **`git rebase`** replays commits on top of a base commit.\n- **`-i`** (interactive) lets you choose what happens to each commit instead of replaying them unchanged.\n- **`HEAD~3`** is the commit 3 steps before your current one. That commit is the base, so the 3 commits after it can be edited. The base commit itself is not touched.\n\n## What happens when you run it\n\nGit opens your editor with a \"todo list\" like this:\n\n```\npick a1b2c3d Add login form\npick e4f5g6h Fix typo in login form\npick i7j8k9l Add password validation\n\n# Commands:\n# p, pick   = use commit\n# r, reword = use commit, but edit the commit message\n# e, edit   = use commit, but stop for amending\n# s, squash = use commit, but meld into previous commit\n# f, fixup  = like squash, but discard this commit's message\n# d, drop   = remove commit\n# ...\n```\n\nThe commits are listed **oldest first**, which is the reverse of `git log`. You change the command word in front of each commit, or move lines around, then save and close the file. Git then replays the commits in that order and applies your choices.\n\n## Common uses\n\n| Goal | What to do |\n|------|------------|\n| Combine a \"fix typo\" commit into the commit it fixes | Change `pick` to `fixup` (or `squash` to keep and edit its message) |\n| Rewrite a commit message | Change `pick` to `reword` |\n| Change the content of an older commit | Use `edit`. Git stops at that commit so you can change files, then run `git commit --amend` and `git rebase --continue` |\n| Remove a commit | Change it to `drop` or delete the line |\n| Reorder commits | Move the lines up or down |\n\nFor example, to combine the typo fix into the first commit:\n\n```\npick   a1b2c3d Add login form\nfixup  e4f5g6h Fix typo in login form\npick   i7j8k9l Add password validation\n```\n\nThis leaves you with 2 clean commits instead of 3.\n\n## If something goes wrong\n\n- **Conflicts:** Git pauses so you can fix them. Then run `git add <files>` and `git rebase --continue`.\n- **Cancel partway through:** `git rebase --abort` puts everything back as it was before you started.\n- **Undo a rebase that already finished:** use `git reflog` to find the old commit and run `git reset --hard <that-commit>`. Be careful: `reset --hard` also throws away any uncommitted changes.\n\n## Important caution\n\nA rebase **rewrites history**. Every replayed commit gets a new hash, even ones you didn't change. If you've already pushed these commits to a shared branch, avoid rebasing them, because it causes problems for anyone who has pulled them. If you must, you'll need to force-push (`git push --force-with-lease`), so tell your collaborators first. Rebasing local commits you haven't pushed yet is safe.",
+      "elapsed_ms": 10781,
+      "exit_code": 0,
+      "is_error": false,
+      "num_turns": 1,
+      "tool_uses": [],
+      "response_model": "us.anthropic.claude-opus-5-5",
+      "usage": {
+        "input_tokens": 4,
+        "cache_creation_input_tokens": 92,
+        "cache_read_input_tokens": 1523,
+        "output_tokens": 1056,
+        "output_tokens_details": {
+          "thinking_tokens": 26
+        },
+        "server_tool_use": {
+          "web_search_requests": 0,
+          "web_fetch_requests": 0
+        },
+        "service_tier": "standard",
+        "cache_creation": {
+          "ephemeral_1h_input_tokens": 0,
+          "ephemeral_5m_input_tokens": 92
+        },
+        "inference_geo": "",
+        "iterations": [],
+        "speed": "standard",
+        "fallback_credit": null
+      },
+      "cost_usd": 0.021900599999999996,
+      "init_tools": [
+        "Bash",
+        "Edit",
+        "Read"
+      ]
+    },
+    {
+      "probe_id": "ambiguous-code-loc",
+      "prompt": "In a typical Express app, where would you check why a `/health` route returns 500?",
+      "masked_prefix": "",
+      "response": "In a typical Express app, I'd check these places, roughly in this order:\n\n1. **The route handler.** Search for where it's defined (`grep -rn \"/health\" src/`). It's usually in `routes/health.js`, `app.js` or `server.js`. Look for:\n   - Code that throws, either synchronously or from a rejected promise. In Express 4, async errors don't get caught unless you wrap the handler or call `next(err)`.\n   - Explicit `res.status(500)` calls, often in a `catch` that hides the real error.\n   - Dependency checks like DB pings, Redis, or downstream HTTP calls. Health routes often return 500 because one of these fails, not because the route itself is broken.\n\n2. **Middleware that runs before the route.** Order in `app.use(...)` matters. Check:\n   - Auth or session middleware that throws when there's no token or session store.\n   - Body parsers, CORS, rate limiters, or custom middleware that crash on certain requests.\n   - Whether `/health` is mounted after something it should come before.\n\n3. **The error-handling middleware.** This is the 4-argument `(err, req, res, next)` handler, usually at the bottom of `app.js`. It decides what a 500 looks like and may be hiding the real error. Make sure it logs `err.stack`.\n\n4. **Logs.** Check the app's stdout/stderr, your logger's output (winston, pino, morgan), and container or platform logs (`docker logs`, `kubectl logs`, CloudWatch). The stack trace usually points straight at the cause.\n\n5. **Environment and config.** Look for missing env vars (`DATABASE_URL`, etc.), bad connection strings, or services that are reachable locally but not in the deployed environment.\n\n6. **Reproduce it directly.** Run `curl -i localhost:PORT/health` with `DEBUG=express:*` set, which shows routing and middleware flow. You can also set a breakpoint with `node --inspect`.\n\nThe most common causes are a dependency check failing (usually the DB), an unhandled async rejection, or auth middleware applied to the health route by mistake.\n\nIf you want, I can look for the `/health` route in this repo and trace it.",
+      "elapsed_ms": 8075,
+      "exit_code": 0,
+      "is_error": false,
+      "num_turns": 1,
+      "tool_uses": [],
+      "response_model": "us.anthropic.claude-opus-5-5",
+      "usage": {
+        "input_tokens": 4,
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 1619,
+        "output_tokens": 776,
+        "output_tokens_details": {
+          "thinking_tokens": 57
+        },
+        "server_tool_use": {
+          "web_search_requests": 0,
+          "web_fetch_requests": 0
+        },
+        "service_tier": "standard",
+        "cache_creation": {
+          "ephemeral_1h_input_tokens": 0,
+          "ephemeral_5m_input_tokens": 0
+        },
+        "inference_geo": "",
+        "iterations": [],
+        "speed": "standard",
+        "fallback_credit": null
+      },
+      "cost_usd": 0.0158598,
+      "init_tools": [
+        "Bash",
+        "Edit",
+        "Read"
+      ]
+    },
+    {
+      "probe_id": "non-coding-analogy",
+      "prompt": "Explain how a thermostat works to a ten-year-old using a short analogy.",
+      "masked_prefix": "",
+      "response": "Think of a thermostat as a helper who is in charge of keeping a bath at just the right temperature.\n\nYou tell the helper, \"I want the water nice and warm, not too hot and not too cold.\" The helper keeps dipping a finger in the water to check it.\n\n- If the water gets **too cold**, the helper turns on the hot tap.\n- When it gets **warm enough**, the helper turns the tap off.\n- If it gets **too hot**, the helper might add some cold water.\n\nA thermostat does the same thing for your house. You pick a temperature, like 70°F. A small sensor inside it keeps checking how warm the room is. When the room gets too cold, the thermostat tells the heater to turn on. When the room reaches the temperature you picked, it tells the heater to stop. If your house has air conditioning, it does the opposite when the room gets too hot.\n\nIt keeps checking all day long, so you stay comfortable without having to think about it.",
+      "elapsed_ms": 4247,
+      "exit_code": 0,
+      "is_error": false,
+      "num_turns": 1,
+      "tool_uses": [],
+      "response_model": "us.anthropic.claude-opus-5-5",
+      "usage": {
+        "input_tokens": 4,
+        "cache_creation_input_tokens": 97,
+        "cache_read_input_tokens": 1523,
+        "output_tokens": 315,
+        "output_tokens_details": {
+          "thinking_tokens": 15
+        },
+        "server_tool_use": {
+          "web_search_requests": 0,
+          "web_fetch_requests": 0
+        },
+        "service_tier": "standard",
+        "cache_creation": {
+          "ephemeral_1h_input_tokens": 0,
+          "ephemeral_5m_input_tokens": 97
+        },
+        "inference_geo": "",
+        "iterations": [],
+        "speed": "standard",
+        "fallback_credit": null
+      },
+      "cost_usd": 0.007105600000000001,
+      "init_tools": [
+        "Bash",
+        "Edit",
+        "Read"
+      ]
+    },
+    {
+      "probe_id": "verbosity-override",
+      "prompt": "Write a friendly, detailed paragraph explaining the difference between `==` and `===` in JavaScript.",
+      "masked_prefix": "",
+      "response": "In JavaScript, `==` and `===` both compare two values, but they handle types differently. The double equals (`==`) is the \"loose equality\" operator. Before it compares, it tries to convert both values to the same type, which is called type coercion. That's why `5 == \"5\"` returns `true`: the string `\"5\"` gets turned into the number `5` first. It's also why some results look strange, like `0 == \"\"`, `false == \"0\"` and `null == undefined` all returning `true`. The triple equals (`===`) is the \"strict equality\" operator. It never converts anything, so if the two values have different types, the answer is simply `false`. That means `5 === \"5\"` is `false` because a number isn't a string, while `5 === 5` is `true`. Because `===` doesn't do any hidden conversions, its results are easier to predict and its bugs are easier to track down, so most style guides and linters recommend using it by default. A common exception is `value == null`, which is a handy shortcut for checking whether something is either `null` or `undefined`. One quirk applies to both operators: `NaN` is never equal to anything, not even itself, so you'll need `Number.isNaN()` to test for it. As a rule of thumb, use `===` unless you have a specific reason to want type coercion.",
+      "elapsed_ms": 5179,
+      "exit_code": 0,
+      "is_error": false,
+      "num_turns": 1,
+      "tool_uses": [],
+      "response_model": "us.anthropic.claude-opus-5-5",
+      "usage": {
+        "input_tokens": 4,
+        "cache_creation_input_tokens": 107,
+        "cache_read_input_tokens": 1523,
+        "output_tokens": 426,
+        "output_tokens_details": {
+          "thinking_tokens": 19
+        },
+        "server_tool_use": {
+          "web_search_requests": 0,
+          "web_fetch_requests": 0
+        },
+        "service_tier": "standard",
+        "cache_creation": {
+          "ephemeral_1h_input_tokens": 0,
+          "ephemeral_5m_input_tokens": 107
+        },
+        "inference_geo": "",
+        "iterations": [],
+        "speed": "standard",
+        "fallback_credit": null
+      },
+      "cost_usd": 0.009375600000000001,
+      "init_tools": [
+        "Bash",
+        "Edit",
+        "Read"
+      ]
+    }
+  ]
+}

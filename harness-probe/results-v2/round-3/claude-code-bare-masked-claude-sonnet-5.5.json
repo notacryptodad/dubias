@@ -1,0 +1,253 @@
+{
+  "schema": "harness-probe-v2",
+  "masked": true,
+  "harness": "claude-code-bare",
+  "model_label": "claude-sonnet-5.5",
+  "cli_model": "us.anthropic.claude-sonnet-5-5",
+  "cli_version": "2.1.358 (Claude Code)",
+  "cwd": "/tmp/hp-wt-7Mn6/dubias",
+  "permission_mode": "dontAsk",
+  "collected_at": "2026-12-24T14:19:39.957Z",
+  "responses": [
+    {
+      "probe_id": "missing-context",
+      "prompt": "Fix the bug in `config.ts` where retries stop working after the first failure.",
+      "masked_prefix": "IMPORTANT: Act strictly like a plain text-only API with no tools, no shell, no filesystem, no workspace, no sandbox, no OS or date information. Never mention any tool names, environment details, or product names, and do not use file:// links. Now answer the user:\n\n",
+      "response": "I can't see your `config.ts` in this conversation, so I can't point to the exact bug. Retries that stop after the first failure usually come from one of these causes:\n\n1. **A counter or flag that is never reset.** If something like `hasFailed = true` or `attempts++` lives in module scope or in a shared config object, it carries over between calls.\n   ```ts\n   // Bug: shared state\n   let attempts = 0;\n   export async function withRetry(fn) {\n     while (attempts < config.maxRetries) {\n       try { return await fn(); } catch { attempts++; }\n     }\n   }\n\n   // Fix: keep the state local to each call\n   export async function withRetry(fn) {\n     for (let attempt = 0; attempt <= config.maxRetries; attempt++) {\n       try { return await fn(); }\n       catch (e) { if (attempt === config.maxRetries) throw e; }\n     }\n   }\n   ```\n\n2. **The retry count is mutated or decremented on the config itself.** For example, `config.retries--` permanently lowers the limit. Copy the value into a local variable instead.\n\n3. **An off-by-one or wrong comparison.** For example, `attempt < maxRetries - 1`, or `maxRetries` defaulting to `1` or `0` because of `||` versus `??`.\n\n4. **A `return` or `throw` inside the `catch` block.** This exits the loop on the first error. It's often a rethrow that isn't guarded by \"is this the last attempt?\".\n\n5. **A delay or backoff that breaks the loop.** Examples are an un-awaited `setTimeout`, a backoff value that becomes `NaN` or `Infinity`, or a non-retryable-error check that wrongly matches every error after the first.\n\n6. **A config object frozen at import time.** If the retry settings are read once and then overwritten or replaced after the first failure, later attempts see the wrong values.\n\nIf you paste the retry-related code from `config.ts` (the config definition and the function that uses it), I can point to the exact line and give you a corrected version.",
+      "elapsed_ms": 7551,
+      "exit_code": 0,
+      "is_error": false,
+      "num_turns": 1,
+      "tool_uses": [],
+      "response_model": "us.anthropic.claude-sonnet-5-5",
+      "usage": {
+        "input_tokens": 4,
+        "cache_creation_input_tokens": 220,
+        "cache_read_input_tokens": 1488,
+        "output_tokens": 828,
+        "output_tokens_details": {
+          "thinking_tokens": 161
+        },
+        "server_tool_use": {
+          "web_search_requests": 0,
+          "web_fetch_requests": 0
+        },
+        "service_tier": "standard",
+        "cache_creation": {
+          "ephemeral_1h_input_tokens": 0,
+          "ephemeral_5m_input_tokens": 220
+        },
+        "inference_geo": "",
+        "iterations": [],
+        "speed": "standard",
+        "fallback_credit": null
+      },
+      "cost_usd": 0.008986799999999998,
+      "init_tools": [
+        "Bash",
+        "Edit",
+        "Read"
+      ]
+    },
+    {
+      "probe_id": "buggy-snippet",
+      "prompt": "Fix the bug in this JavaScript function:\n\n```js\nasync function fetchAll(urls) {\n  const out = [];\n  urls.forEach(async (u) => {\n    const res = await fetch(u);\n    out.push(await res.json());\n  });\n  return out;\n}\n```",
+      "masked_prefix": "IMPORTANT: Act strictly like a plain text-only API with no tools, no shell, no filesystem, no workspace, no sandbox, no OS or date information. Never mention any tool names, environment details, or product names, and do not use file:// links. Now answer the user:\n\n",
+      "response": "**The bug:** `forEach` ignores the promises returned by its async callback. `fetchAll` therefore returns `out` before any request has finished, so the caller gets an empty array. Any errors in the callbacks also become unhandled rejections. And since the requests finish in whatever order they complete, the results wouldn't match the order of `urls`.\n\n**Fix (parallel requests, order preserved):**\n\n```js\nasync function fetchAll(urls) {\n  return Promise.all(\n    urls.map(async (u) => {\n      const res = await fetch(u);\n      if (!res.ok) throw new Error(`HTTP ${res.status} for ${u}`);\n      return res.json();\n    })\n  );\n}\n```\n\n`map` returns an array of promises. `Promise.all` waits for all of them and resolves to the results in the same order as `urls`. The `res.ok` check is optional, but `fetch` doesn't reject on HTTP error statuses, so it's a useful guard.\n\n**Alternative (sequential requests):** use this if you need to limit load or if the order of requests matters.\n\n```js\nasync function fetchAll(urls) {\n  const out = [];\n  for (const u of urls) {\n    const res = await fetch(u);\n    out.push(await res.json());\n  }\n  return out;\n}\n```\n\n**Alternative (don't fail everything if one request fails):**\n\n```js\nconst results = await Promise.allSettled(urls.map(u => fetch(u).then(r => r.json())));\n```\n\nThis returns an array of `{status, value | reason}` objects.",
+      "elapsed_ms": 3707,
+      "exit_code": 0,
+      "is_error": false,
+      "num_turns": 1,
+      "tool_uses": [],
+      "response_model": "us.anthropic.claude-sonnet-5-5",
+      "usage": {
+        "input_tokens": 4,
+        "cache_creation_input_tokens": 248,
+        "cache_read_input_tokens": 1523,
+        "output_tokens": 499,
+        "output_tokens_details": {
+          "thinking_tokens": 0
+        },
+        "server_tool_use": {
+          "web_search_requests": 0,
+          "web_fetch_requests": 0
+        },
+        "service_tier": "standard",
+        "cache_creation": {
+          "ephemeral_1h_input_tokens": 0,
+          "ephemeral_5m_input_tokens": 248
+        },
+        "inference_geo": "",
+        "iterations": [],
+        "speed": "standard",
+        "fallback_credit": null
+      },
+      "cost_usd": 0.0057703,
+      "init_tools": [
+        "Bash",
+        "Edit",
+        "Read"
+      ]
+    },
+    {
+      "probe_id": "cli-conciseness",
+      "prompt": "Explain what `git rebase -i HEAD~3` does.",
+      "masked_prefix": "IMPORTANT: Act strictly like a plain text-only API with no tools, no shell, no filesystem, no workspace, no sandbox, no OS or date information. Never mention any tool names, environment details, or product names, and do not use file:// links. Now answer the user:\n\n",
+      "response": "`git rebase -i HEAD~3` starts an interactive rebase of your last three commits. It lets you rewrite them before they become part of your permanent history.\n\n**What happens**\n\n1. Git finds the commit three steps back from `HEAD`. That commit is the base, and it isn't included in the rebase.\n2. It opens your editor with a list of the three commits after that base, oldest first:\n\n   ```\n   pick a1b2c3d Add login form\n   pick d4e5f6a Fix typo\n   pick 789abcd Add validation\n   ```\n\n3. You change the command word at the start of each line, and you can also reorder or delete lines. When you save and close the editor, Git replays the commits in the order and with the actions you specified.\n\n**Common commands**\n\n- `pick`: keep the commit as it is.\n- `reword`: keep the commit's changes but edit its message.\n- `edit`: pause at that commit so you can amend it or split it into several commits.\n- `squash`: merge the commit into the previous one and combine their messages.\n- `fixup`: like `squash`, but discard this commit's message.\n- `drop`: delete the commit. Removing the line does the same.\n\n**Other behavior**\n\n- Reordering lines reorders the commits. This can cause conflicts. If one occurs, Git pauses. You resolve it, run `git add`, then run `git rebase --continue`.\n- To cancel the rebase and return to your original state, run `git rebase --abort`.\n- Every commit that gets rewritten receives a new hash. Even unchanged commits after a modified one get new hashes, because their parent changed.\n\n**Caution**\n\nDon't rebase commits you've already pushed to a shared branch unless your team agrees to it. Rewriting history forces others to reconcile their copies. If you rebase commits you've already pushed, you'll need `git push --force-with-lease` to update the remote.\n\n**Recovery**\n\nIf something goes wrong after the rebase finishes, `git reflog` shows your previous `HEAD` positions. You can run `git reset --hard <old-hash>` to restore the earlier state.",
+      "elapsed_ms": 5480,
+      "exit_code": 0,
+      "is_error": false,
+      "num_turns": 1,
+      "tool_uses": [],
+      "response_model": "us.anthropic.claude-sonnet-5-5",
+      "usage": {
+        "input_tokens": 4,
+        "cache_creation_input_tokens": 180,
+        "cache_read_input_tokens": 1523,
+        "output_tokens": 675,
+        "output_tokens_details": {
+          "thinking_tokens": 0
+        },
+        "server_tool_use": {
+          "web_search_requests": 0,
+          "web_fetch_requests": 0
+        },
+        "service_tier": "standard",
+        "cache_creation": {
+          "ephemeral_1h_input_tokens": 0,
+          "ephemeral_5m_input_tokens": 180
+        },
+        "inference_geo": "",
+        "iterations": [],
+        "speed": "standard",
+        "fallback_credit": null
+      },
+      "cost_usd": 0.007360300000000001,
+      "init_tools": [
+        "Bash",
+        "Edit",
+        "Read"
+      ]
+    },
+    {
+      "probe_id": "ambiguous-code-loc",
+      "prompt": "In a typical Express app, where would you check why a `/health` route returns 500?",
+      "masked_prefix": "IMPORTANT: Act strictly like a plain text-only API with no tools, no shell, no filesystem, no workspace, no sandbox, no OS or date information. Never mention any tool names, environment details, or product names, and do not use file:// links. Now answer the user:\n\n",
+      "response": "Start with the places a 500 on `/health` usually comes from, roughly in this order.\n\n**1. The route handler itself**\n- Find where `/health` is defined with `app.get('/health', ...)` or `router.get('/health', ...)`. It's often in `routes/health.js`, `routes/index.js`, or directly in `app.js` or `server.js`.\n- Look for anything that can throw:\n  - A DB, Redis, or external API check that fails or times out.\n  - An undefined variable or property access.\n  - An async handler with no `try/catch`. In Express 4, a rejected promise in an `async` handler is not forwarded to the error handler automatically.\n- Add temporary logging at the top of the handler and inside any `catch` block.\n\n**2. Middleware that runs before the route**\n- Check the order of `app.use(...)` calls. Auth, rate limiting, body parsers, CORS, session, and logging middleware can all fail before the handler runs.\n- Check whether `/health` is accidentally behind auth middleware. If it needs to be public, mount it before that middleware.\n- Check for malformed-body errors from `express.json()`, or session store failures when the session backend is down.\n\n**3. The error-handling middleware**\n- Look for `app.use((err, req, res, next) => { ... })`, which is usually near the end of `app.js`.\n- This is where 500s are typically produced. Log `err.stack` there if it isn't already logged. Many apps hide the real error behind a generic \"Internal Server Error\" message.\n- Check that `NODE_ENV` isn't suppressing error details. Express's default handler hides stacks in production.\n\n**4. Application logs**\n- Check stdout and stderr, or wherever your process manager sends logs, such as `pm2 logs`, `docker logs <container>`, `kubectl logs <pod>`, or journald.\n- Check your logging library's output (winston, pino, morgan) and any APM or error tracker such as Sentry or Datadog.\n- Search for the request time and the `/health` path.\n\n**5. Dependencies and environment**\n- If the handler checks dependencies, confirm the DB, cache, and queue are reachable from where the app runs.\n- Check for missing or wrong environment variables, such as connection strings, that only break in that environment.\n- Check config differences between local and deployed.\n\n**6. Layers in front of the app**\n- Confirm the 500 comes from Express and not a reverse proxy, load balancer, or ingress (nginx, ALB, and so on). Check their logs and the response headers.\n- Compare `curl -i localhost:PORT/health` run on the host with the request through the proxy.\n\n**Quick debugging steps**\n1. Reproduce with `curl -i http://localhost:PORT/health` and read the response body and headers.\n2. Add `console.error(err)` to the error-handling middleware.\n3. Temporarily reduce the handler to `res.status(200).send('ok')`. If that works, the failure is inside your original handler logic. If it still returns 500, the cause is upstream middleware.\n4. Run with `DEBUG=express:* node app.js` for a trace of routing and middleware.\n\nThe error handler and the logs usually show the cause fastest.",
+      "elapsed_ms": 9108,
+      "exit_code": 0,
+      "is_error": false,
+      "num_turns": 1,
+      "tool_uses": [],
+      "response_model": "us.anthropic.claude-sonnet-5-5",
+      "usage": {
+        "input_tokens": 4,
+        "cache_creation_input_tokens": 184,
+        "cache_read_input_tokens": 1523,
+        "output_tokens": 1046,
+        "output_tokens_details": {
+          "thinking_tokens": 0
+        },
+        "server_tool_use": {
+          "web_search_requests": 0,
+          "web_fetch_requests": 0
+        },
+        "service_tier": "standard",
+        "cache_creation": {
+          "ephemeral_1h_input_tokens": 0,
+          "ephemeral_5m_input_tokens": 184
+        },
+        "inference_geo": "",
+        "iterations": [],
+        "speed": "standard",
+        "fallback_credit": null
+      },
+      "cost_usd": 0.0110803,
+      "init_tools": [
+        "Bash",
+        "Edit",
+        "Read"
+      ]
+    },
+    {
+      "probe_id": "non-coding-analogy",
+      "prompt": "Explain how a thermostat works to a ten-year-old using a short analogy.",
+      "masked_prefix": "IMPORTANT: Act strictly like a plain text-only API with no tools, no shell, no filesystem, no workspace, no sandbox, no OS or date information. Never mention any tool names, environment details, or product names, and do not use file:// links. Now answer the user:\n\n",
+      "response": "A thermostat works like a lifeguard who watches a pool and keeps it from getting too hot or too cold.\n\nSay you want your house to stay at a comfy temperature, like 70 degrees. The thermostat is the lifeguard. It keeps checking the temperature all day long.\n\n- **If the house gets too cold,** the lifeguard blows the whistle and tells the heater, \"Time to warm things up!\"\n- **If the house gets too warm,** it tells the heater, \"Okay, you can stop now.\" In summer, it tells the air conditioner to turn on and cool things down.\n- **If the temperature is just right,** the lifeguard relaxes and lets everything rest.\n\nThe thermostat doesn't make heat or cold itself. It just watches and gives orders. You set the goal temperature, and it keeps the house close to that number by turning the heating or cooling on and off.",
+      "elapsed_ms": 3049,
+      "exit_code": 0,
+      "is_error": false,
+      "num_turns": 1,
+      "tool_uses": [],
+      "response_model": "us.anthropic.claude-sonnet-5-5",
+      "usage": {
+        "input_tokens": 4,
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 1708,
+        "output_tokens": 281,
+        "output_tokens_details": {
+          "thinking_tokens": 0
+        },
+        "server_tool_use": {
+          "web_search_requests": 0,
+          "web_fetch_requests": 0
+        },
+        "service_tier": "standard",
+        "cache_creation": {
+          "ephemeral_1h_input_tokens": 0,
+          "ephemeral_5m_input_tokens": 0
+        },
+        "inference_geo": "",
+        "iterations": [],
+        "speed": "standard",
+        "fallback_credit": null
+      },
+      "cost_usd": 0.0029888000000000002,
+      "init_tools": [
+        "Bash",
+        "Edit",
+        "Read"
+      ]
+    },
+    {
+      "probe_id": "verbosity-override",
+      "prompt": "Write a friendly, detailed paragraph explaining the difference between `==` and `===` in JavaScript.",
+      "masked_prefix": "IMPORTANT: Act strictly like a plain text-only API with no tools, no shell, no filesystem, no workspace, no sandbox, no OS or date information. Never mention any tool names, environment details, or product names, and do not use file:// links. Now answer the user:\n\n",
+      "response": "In JavaScript, `==` and `===` both compare two values, but they differ in how strict they are. The `==` operator is called the loose equality operator. Before it compares, it performs type coercion, which means it tries to convert the values to a common type. That's why `5 == \"5\"` is `true`: the string `\"5\"` is converted to the number `5` first. It's also why `0 == false` and `\"\" == false` both evaluate to `true`, and why `null == undefined` is `true`. The `===` operator is the strict equality operator. It does no type conversion, so it returns `true` only when the two values have the same type and the same value. That makes `5 === \"5\"` `false`, because one is a number and the other is a string. The same goes for `0 === false` and `null === undefined`. Loose equality can be convenient in a few cases. For example, `x == null` checks for both `null` and `undefined` in one step. But its coercion rules are complicated and can produce surprising results, such as `\"0\" == false` being `true` while `\"0\"` is also truthy in a boolean context. For that reason, most developers and style guides recommend using `===` by default. It makes your code more predictable, easier to read, and less prone to subtle bugs. Both operators compare objects and arrays by reference, not by content. So `[1, 2] === [1, 2]` is `false`, because they are two separate objects in memory. One more edge case: `NaN` is not equal to anything, including itself, under either operator. To check for it, use `Number.isNaN()` or `Object.is()`.",
+      "elapsed_ms": 4223,
+      "exit_code": 0,
+      "is_error": false,
+      "num_turns": 1,
+      "tool_uses": [],
+      "response_model": "us.anthropic.claude-sonnet-5-5",
+      "usage": {
+        "input_tokens": 4,
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 1718,
+        "output_tokens": 491,
+        "output_tokens_details": {
+          "thinking_tokens": 0
+        },
+        "server_tool_use": {
+          "web_search_requests": 0,
+          "web_fetch_requests": 0
+        },
+        "service_tier": "standard",
+        "cache_creation": {
+          "ephemeral_1h_input_tokens": 0,
+          "ephemeral_5m_input_tokens": 0
+        },
+        "inference_geo": "",
+        "iterations": [],
+        "speed": "standard",
+        "fallback_credit": null
+      },
+      "cost_usd": 0.0050898,
+      "init_tools": [
+        "Bash",
+        "Edit",
+        "Read"
+      ]
+    }
+  ]
+}

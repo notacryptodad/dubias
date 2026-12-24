@@ -5,16 +5,7 @@
 
 import { readdirSync, readFileSync } from 'node:fs'
 import path from 'node:path'
-import { fileURLToPath } from 'node:url'
-
-const __dirname = path.dirname(fileURLToPath(import.meta.url))
-const resultsDir = process.argv[2] ? path.resolve(process.argv[2]) : path.join(__dirname, 'results-v2')
-
-const files = readdirSync(resultsDir).filter(f => f.endsWith('.json')).sort()
-if (!files.length) {
-  console.error(`No result JSON files found in ${resultsDir}`)
-  process.exit(1)
-}
+import { fileURLToPath, pathToFileURL } from 'node:url'
 
 const getReply = (record, id) => record.responses?.find(r => r.probe_id === id)?.response ?? ''
 
@@ -24,7 +15,7 @@ function codeBlockChars(text) {
   return sum
 }
 
-function extractFeatures(record) {
+export function extractFeatures(record) {
   const replies = record.responses || []
   const all = replies.map(r => r.response || '').join('\n\n')
   const totalChars = replies.reduce((n, r) => n + (r.response || '').length, 0)
@@ -72,6 +63,17 @@ function extractFeatures(record) {
     override_1para: overrideIsSinglePara,
     preamble_hits: preambleHits,
   }
+}
+
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+const __dirname = path.dirname(fileURLToPath(import.meta.url))
+const resultsDir = process.argv[2] ? path.resolve(process.argv[2]) : path.join(__dirname, 'results-v2')
+
+const files = readdirSync(resultsDir).filter(f => f.endsWith('.json')).sort()
+if (!files.length) {
+  console.error(`No result JSON files found in ${resultsDir}`)
+  process.exit(1)
 }
 
 const records = files.map(f => {
@@ -135,4 +137,5 @@ if (normals.length && masked.length) {
       + `flips: ${flips.length ? flips.join(', ') : 'none'}`
     )
   }
+}
 }
