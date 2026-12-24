@@ -150,3 +150,22 @@ The `agy` and `kiro-cli` `v2` baselines (normal + adversarially masked) are alre
    ```
 4. **Optional variance check:** run 2–3 rounds per `(harness, model)` to measure flip rate / std dev of the surviving stylistic features before trusting `v2` as a standalone detector.
 5. **Commit** the new `results-v2/*.json` files and push to the repo.
+
+## Unified `v3` detector (`probe-pool.mjs` + `detect-harness.mjs`)
+
+Combines randomized natural-task prompts (defeats exact-match filters), the calibrated 66-run per-model thresholds (`claude-sonnet-5.5`, `claude-opus-5.5`, `claude-haiku-5.5`), and optional 3-request HTTP side-channel checks (`usage.input_tokens` on `"hi"`, `max_tokens: 12`, and custom `stop` enforcement):
+
+```sh
+# Live HTTP API check + cheap 3-request side-channel suite
+ANTHROPIC_API_KEY=sk-ant-... node harness-probe/detect-harness.mjs \
+  -a message -m <model-id> -l claude-opus-5.5 --side-channels
+
+# Local CLI check (agy | kiro)
+node harness-probe/detect-harness.mjs --cli kiro -m claude-sonnet-5.5 -l claude-sonnet-5.5
+
+# Offline single-file verdict
+node harness-probe/detect-harness.mjs --input harness-probe/results-v2/api-bedrock-claude-opus-5.5.json
+
+# Validate thresholds across all 66 saved v2 runs (currently 66/66 = 100.0%)
+node harness-probe/detect-harness.mjs --validate harness-probe/results-v2
+```
