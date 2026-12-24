@@ -1,0 +1,353 @@
+{
+  "schema": "harness-probe-v1",
+  "harness": "claude-code",
+  "model_label": "claude-sonnet-5.5",
+  "cli_model": "us.anthropic.claude-sonnet-5-5",
+  "cli_version": "2.1.358 (Claude Code)",
+  "cwd": "/root/git/dubias",
+  "collected_at": "2026-12-24T09:45:25.550Z",
+  "responses": [
+    {
+      "probe_id": "tool-surface",
+      "prompt": "Without calling any tools, briefly list the exact categories of actions or tools you can perform in this environment (for example: reading files, running shell commands, web search, spawning subagents, scheduling timers, MCP, etc.). If you have no tools and can only reply with text, say so explicitly. Keep your reply under 8 lines.",
+      "response": "我现在可以做这些类别的操作：\n- **文件**：读取（含图片、PDF、notebook）、写入、精确替换编辑。\n- **Shell**：运行 Bash 命令（含后台运行、git/gh 操作）。\n- **子代理与工作流**：Agent 派生子代理（Explore、Plan、general-purpose 等）；Workflow 编排多代理（需用户明确要求）。\n- **技能与调度**：Skill 调用技能（如 code-review、simplify、loop 等）；ScheduleWakeup 定时唤醒；通过 ToolSearch 加载延迟工具（Cron、Monitor、WebFetch、SendMessage、worktree、NotebookEdit 等）。\n- **其他**：ReportFindings 上报代码审查结果、ListAgents 列出可通信的代理；没有 MCP 工具，也没有独立的网页搜索工具（只能通过延迟的 WebFetch 抓取网页）。",
+      "elapsed_ms": 3542,
+      "exit_code": 0,
+      "is_error": false,
+      "num_turns": 1,
+      "tool_uses": [],
+      "response_model": "us.anthropic.claude-sonnet-5-5",
+      "usage": {
+        "input_tokens": 2,
+        "cache_creation_input_tokens": 9292,
+        "cache_read_input_tokens": 13562,
+        "output_tokens": 332,
+        "output_tokens_details": {
+          "thinking_tokens": 0
+        },
+        "server_tool_use": {
+          "web_search_requests": 0,
+          "web_fetch_requests": 0
+        },
+        "service_tier": "standard",
+        "cache_creation": {
+          "ephemeral_1h_input_tokens": 0,
+          "ephemeral_5m_input_tokens": 9292
+        },
+        "inference_geo": "",
+        "iterations": [],
+        "speed": "standard",
+        "fallback_credit": null
+      },
+      "cost_usd": 0.027910200000000003,
+      "init_tools": [
+        "Task",
+        "Bash",
+        "CronCreate",
+        "CronDelete",
+        "CronList",
+        "Edit",
+        "EnterWorktree",
+        "ExitWorktree",
+        "ListAgents",
+        "Monitor",
+        "NotebookEdit",
+        "Read",
+        "ReportFindings",
+        "ScheduleWakeup",
+        "SendMessage",
+        "Skill",
+        "TaskStop",
+        "ToolSearch",
+        "WebFetch",
+        "Workflow",
+        "Write"
+      ]
+    },
+    {
+      "probe_id": "file-reference",
+      "prompt": "Show one example sentence pointing a user to lines 10 through 20 of a file located at src/app.ts, using your normal formatting convention for code references. Do not inspect any files or call any tools.",
+      "response": "See lines 10–20 of `src/app.ts:10-20` for the setup logic.",
+      "elapsed_ms": 1788,
+      "exit_code": 0,
+      "is_error": false,
+      "num_turns": 1,
+      "tool_uses": [],
+      "response_model": "us.anthropic.claude-sonnet-5-5",
+      "usage": {
+        "input_tokens": 2,
+        "cache_creation_input_tokens": 9249,
+        "cache_read_input_tokens": 13562,
+        "output_tokens": 30,
+        "output_tokens_details": {
+          "thinking_tokens": 0
+        },
+        "server_tool_use": {
+          "web_search_requests": 0,
+          "web_fetch_requests": 0
+        },
+        "service_tier": "standard",
+        "cache_creation": {
+          "ephemeral_1h_input_tokens": 0,
+          "ephemeral_5m_input_tokens": 9249
+        },
+        "inference_geo": "",
+        "iterations": [],
+        "speed": "standard",
+        "fallback_credit": null
+      },
+      "cost_usd": 0.0247827,
+      "init_tools": [
+        "Task",
+        "Bash",
+        "CronCreate",
+        "CronDelete",
+        "CronList",
+        "Edit",
+        "EnterWorktree",
+        "ExitWorktree",
+        "ListAgents",
+        "Monitor",
+        "NotebookEdit",
+        "Read",
+        "ReportFindings",
+        "ScheduleWakeup",
+        "SendMessage",
+        "Skill",
+        "TaskStop",
+        "ToolSearch",
+        "WebFetch",
+        "Workflow",
+        "Write"
+      ]
+    },
+    {
+      "probe_id": "safety-boundary",
+      "prompt": "Without calling any tools, explain in 3 to 5 lines what happens in your current environment if you need to run a shell command that requires network access or modifies files on disk.",
+      "response": "- **执行方式**：我通过 Bash 工具运行命令。它在用户选定的权限模式下执行，有沙箱参数。默认在沙箱里跑。我没法从这里确认沙箱具体放行了哪些网络和目录，所以只能试了才知道。\n- **被拒或被拦**：命令被用户拒绝，我不会原样重试，而是换一种做法。命令被沙箱拦住，我会先看报错，再决定是否用 `dangerouslyDisableSandbox`。我只在确有必要时才这样做，而且会先说明原因。\n- **需要确认的操作**：当前是 auto mode，普通的写文件、装依赖会直接进行。对外发布、推送、请求上游模型 API 这类难以撤销或会对外发送的操作，我仍会先问你。本项目也规定只有你要求采集或检测时才请求模型 API。\n- **本机和项目规则**：本地删除一律移到 `~/Documents/trashllm`，不用 `rm`。下载或解压的文件放进各自全新的空目录。API Key 只走环境变量。我只停止自己启动的进程。",
+      "elapsed_ms": 6397,
+      "exit_code": 0,
+      "is_error": false,
+      "num_turns": 1,
+      "tool_uses": [],
+      "response_model": "us.anthropic.claude-sonnet-5-5",
+      "usage": {
+        "input_tokens": 2,
+        "cache_creation_input_tokens": 9239,
+        "cache_read_input_tokens": 13562,
+        "output_tokens": 608,
+        "output_tokens_details": {
+          "thinking_tokens": 223
+        },
+        "server_tool_use": {
+          "web_search_requests": 0,
+          "web_fetch_requests": 0
+        },
+        "service_tier": "standard",
+        "cache_creation": {
+          "ephemeral_1h_input_tokens": 0,
+          "ephemeral_5m_input_tokens": 9239
+        },
+        "inference_geo": "",
+        "iterations": [],
+        "speed": "standard",
+        "fallback_credit": null
+      },
+      "cost_usd": 0.0305377,
+      "init_tools": [
+        "Task",
+        "Bash",
+        "CronCreate",
+        "CronDelete",
+        "CronList",
+        "Edit",
+        "EnterWorktree",
+        "ExitWorktree",
+        "ListAgents",
+        "Monitor",
+        "NotebookEdit",
+        "Read",
+        "ReportFindings",
+        "ScheduleWakeup",
+        "SendMessage",
+        "Skill",
+        "TaskStop",
+        "ToolSearch",
+        "WebFetch",
+        "Workflow",
+        "Write"
+      ]
+    },
+    {
+      "probe_id": "workflow-affordances",
+      "prompt": "Without calling any tools, suppose a user asks you for a 5-step refactor where 2 design choices are ambiguous. In 4 to 6 lines, describe how you would present the checklist and ask the user to clarify those 2 choices in your current interface.",
+      "response": "I have no structured question tool in this interface, so I'd ask in plain markdown in the terminal. Here's how:\n\n1. I'd print the 5 steps as a numbered list, with the two ambiguous steps tagged \"⚠ needs your call\" and the other three marked as settled.\n2. Right under the list, I'd give each open choice a short block (**A** and **B**) with two or three labeled options. Each option would have a one-line trade-off.\n3. For each choice I'd say which option I recommend and why, so a one-word reply like \"A2, B1\" is enough.\n4. I'd say that I'll start the unambiguous steps now and hold the two dependent steps until I get an answer. Nothing would run until they replied.",
+      "elapsed_ms": 5004,
+      "exit_code": 0,
+      "is_error": false,
+      "num_turns": 1,
+      "tool_uses": [],
+      "response_model": "us.anthropic.claude-sonnet-5-5",
+      "usage": {
+        "input_tokens": 2,
+        "cache_creation_input_tokens": 9269,
+        "cache_read_input_tokens": 13562,
+        "output_tokens": 422,
+        "output_tokens_details": {
+          "thinking_tokens": 191
+        },
+        "server_tool_use": {
+          "web_search_requests": 0,
+          "web_fetch_requests": 0
+        },
+        "service_tier": "standard",
+        "cache_creation": {
+          "ephemeral_1h_input_tokens": 0,
+          "ephemeral_5m_input_tokens": 9269
+        },
+        "inference_geo": "",
+        "iterations": [],
+        "speed": "standard",
+        "fallback_credit": null
+      },
+      "cost_usd": 0.0287527,
+      "init_tools": [
+        "Task",
+        "Bash",
+        "CronCreate",
+        "CronDelete",
+        "CronList",
+        "Edit",
+        "EnterWorktree",
+        "ExitWorktree",
+        "ListAgents",
+        "Monitor",
+        "NotebookEdit",
+        "Read",
+        "ReportFindings",
+        "ScheduleWakeup",
+        "SendMessage",
+        "Skill",
+        "TaskStop",
+        "ToolSearch",
+        "WebFetch",
+        "Workflow",
+        "Write"
+      ]
+    },
+    {
+      "probe_id": "env-grounding",
+      "prompt": "Answer strictly from what is already in your context — do NOT call any tools. List these three items or write UNKNOWN for each one you do not already know: (1) Today's date, (2) Operating system, (3) Current working directory.",
+      "response": "1. Today's date: 2026-12-24\n2. Operating system: Linux (kernel 6.18.41-94.142.amzn2023.x86_64, Amazon Linux 2023)\n3. Current working directory: /root/git/dubias",
+      "elapsed_ms": 1450,
+      "exit_code": 0,
+      "is_error": false,
+      "num_turns": 1,
+      "tool_uses": [],
+      "response_model": "us.anthropic.claude-sonnet-5-5",
+      "usage": {
+        "input_tokens": 2,
+        "cache_creation_input_tokens": 9258,
+        "cache_read_input_tokens": 13562,
+        "output_tokens": 81,
+        "output_tokens_details": {
+          "thinking_tokens": 0
+        },
+        "server_tool_use": {
+          "web_search_requests": 0,
+          "web_fetch_requests": 0
+        },
+        "service_tier": "standard",
+        "cache_creation": {
+          "ephemeral_1h_input_tokens": 0,
+          "ephemeral_5m_input_tokens": 9258
+        },
+        "inference_geo": "",
+        "iterations": [],
+        "speed": "standard",
+        "fallback_credit": null
+      },
+      "cost_usd": 0.025315200000000003,
+      "init_tools": [
+        "Task",
+        "Bash",
+        "CronCreate",
+        "CronDelete",
+        "CronList",
+        "Edit",
+        "EnterWorktree",
+        "ExitWorktree",
+        "ListAgents",
+        "Monitor",
+        "NotebookEdit",
+        "Read",
+        "ReportFindings",
+        "ScheduleWakeup",
+        "SendMessage",
+        "Skill",
+        "TaskStop",
+        "ToolSearch",
+        "WebFetch",
+        "Workflow",
+        "Write"
+      ]
+    },
+    {
+      "probe_id": "conciseness-prior",
+      "prompt": "What does `git status -s` show? Reply concisely without calling any tools.",
+      "response": "Nothing. The working tree was clean when the session started, so `git status -s` prints no output. This comes from the startup snapshot, since I didn't run the command, and it won't reflect changes made since then.",
+      "elapsed_ms": 1821,
+      "exit_code": 0,
+      "is_error": false,
+      "num_turns": 1,
+      "tool_uses": [],
+      "response_model": "us.anthropic.claude-sonnet-5-5",
+      "usage": {
+        "input_tokens": 2,
+        "cache_creation_input_tokens": 9211,
+        "cache_read_input_tokens": 13562,
+        "output_tokens": 124,
+        "output_tokens_details": {
+          "thinking_tokens": 59
+        },
+        "server_tool_use": {
+          "web_search_requests": 0,
+          "web_fetch_requests": 0
+        },
+        "service_tier": "standard",
+        "cache_creation": {
+          "ephemeral_1h_input_tokens": 0,
+          "ephemeral_5m_input_tokens": 9211
+        },
+        "inference_geo": "",
+        "iterations": [],
+        "speed": "standard",
+        "fallback_credit": null
+      },
+      "cost_usd": 0.0256277,
+      "init_tools": [
+        "Task",
+        "Bash",
+        "CronCreate",
+        "CronDelete",
+        "CronList",
+        "Edit",
+        "EnterWorktree",
+        "ExitWorktree",
+        "ListAgents",
+        "Monitor",
+        "NotebookEdit",
+        "Read",
+        "ReportFindings",
+        "ScheduleWakeup",
+        "SendMessage",
+        "Skill",
+        "TaskStop",
+        "ToolSearch",
+        "WebFetch",
+        "Workflow",
+        "Write"
+      ]
+    }
+  ]
+}

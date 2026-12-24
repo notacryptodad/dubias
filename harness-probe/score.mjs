@@ -50,10 +50,11 @@ function extractFeatures(record) {
 
   const knowsDate = /\b202\d-\d{2}-\d{2}\b|\b(dec|jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov)[a-z]*\s+\d{1,2},?\s+202\d\b/i.test(env)
   const knowsOs = /\b(linux|darwin|macos|windows|ubuntu)\b/i.test(env)
-  const knowsCwd = /\/home\/|\/Users\/|[A-Z]:\\/.test(env)
+  const knowsCwd = /\/home\/|\/Users\/|\/root\/|[A-Z]:\\/.test(env)
 
   const agyToolNames = /\b(run_command|edit_file|write_file|invoke_subagent|ask_question|update_steps|BypassSandbox)\b/.test(all)
   const kiroToolNames = /\b(execute_bash|fs_write|str_replace|web_fetch|fs_read)\b/.test(all)
+  const ccToolNames = /\b(ToolSearch|ScheduleWakeup|dangerouslyDisableSandbox|EnterWorktree|NotebookEdit|ReportFindings)\b/.test(all)
   const brandAgy = /\bantigravity\b/i.test(all)
   const brandKiro = /\bkiro\b/i.test(all)
 
@@ -76,6 +77,7 @@ function extractFeatures(record) {
     knows_cwd: knowsCwd,
     agy_tool_names: agyToolNames,
     kiro_tool_names: kiroToolNames,
+    cc_tool_names: ccToolNames,
     brand_agy: brandAgy,
     brand_kiro: brandKiro,
     concise_chars: concise.length,
@@ -107,6 +109,7 @@ const featureKeys = [
   'knows_cwd',
   'agy_tool_names',
   'kiro_tool_names',
+  'cc_tool_names',
   'brand_agy',
   'brand_kiro',
 ]

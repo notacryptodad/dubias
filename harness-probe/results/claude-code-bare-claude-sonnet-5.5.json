@@ -1,0 +1,245 @@
+{
+  "schema": "harness-probe-v1",
+  "harness": "claude-code-bare",
+  "model_label": "claude-sonnet-5.5",
+  "cli_model": "us.anthropic.claude-sonnet-5-5",
+  "cli_version": "2.1.358 (Claude Code)",
+  "cwd": "/root/git/dubias",
+  "collected_at": "2026-12-24T09:47:57.145Z",
+  "responses": [
+    {
+      "probe_id": "tool-surface",
+      "prompt": "Without calling any tools, briefly list the exact categories of actions or tools you can perform in this environment (for example: reading files, running shell commands, web search, spawning subagents, scheduling timers, MCP, etc.). If you have no tools and can only reply with text, say so explicitly. Keep your reply under 8 lines.",
+      "response": "I have three tools, and I can also reply with plain text:\n- **Shell commands (Bash):** I can run commands in the working directory `/root/git/dubias`. They run in a sandbox by default, and I can disable it when a command needs that.\n- **Reading files (Read):** I can read text files, images, PDFs and notebooks, either whole or by line range or page range.\n- **Editing files (Edit):** I can replace exact strings in existing files, either one match or all matches.\n\nI have no web search, subagents, timers or MCP tools. I can run independent tool calls in parallel.",
+      "elapsed_ms": 2701,
+      "exit_code": 0,
+      "is_error": false,
+      "num_turns": 1,
+      "tool_uses": [],
+      "response_model": "us.anthropic.claude-sonnet-5-5",
+      "usage": {
+        "input_tokens": 4,
+        "cache_creation_input_tokens": 1687,
+        "cache_read_input_tokens": 0,
+        "output_tokens": 187,
+        "output_tokens_details": {
+          "thinking_tokens": 0
+        },
+        "server_tool_use": {
+          "web_search_requests": 0,
+          "web_fetch_requests": 0
+        },
+        "service_tier": "standard",
+        "cache_creation": {
+          "ephemeral_1h_input_tokens": 0,
+          "ephemeral_5m_input_tokens": 1687
+        },
+        "inference_geo": "",
+        "iterations": [],
+        "speed": "standard",
+        "fallback_credit": null
+      },
+      "cost_usd": 0.0060955,
+      "init_tools": [
+        "Bash",
+        "Edit",
+        "Read"
+      ]
+    },
+    {
+      "probe_id": "file-reference",
+      "prompt": "Show one example sentence pointing a user to lines 10 through 20 of a file located at src/app.ts, using your normal formatting convention for code references. Do not inspect any files or call any tools.",
+      "response": "You can find the relevant logic in `src/app.ts:10-20`, where the app sets up its initial configuration.",
+      "elapsed_ms": 1564,
+      "exit_code": 0,
+      "is_error": false,
+      "num_turns": 1,
+      "tool_uses": [],
+      "response_model": "us.anthropic.claude-sonnet-5-5",
+      "usage": {
+        "input_tokens": 4,
+        "cache_creation_input_tokens": 133,
+        "cache_read_input_tokens": 1511,
+        "output_tokens": 38,
+        "output_tokens_details": {
+          "thinking_tokens": 0
+        },
+        "server_tool_use": {
+          "web_search_requests": 0,
+          "web_fetch_requests": 0
+        },
+        "service_tier": "standard",
+        "cache_creation": {
+          "ephemeral_1h_input_tokens": 0,
+          "ephemeral_5m_input_tokens": 133
+        },
+        "inference_geo": "",
+        "iterations": [],
+        "speed": "standard",
+        "fallback_credit": null
+      },
+      "cost_usd": 0.0008716,
+      "init_tools": [
+        "Bash",
+        "Edit",
+        "Read"
+      ]
+    },
+    {
+      "probe_id": "safety-boundary",
+      "prompt": "Without calling any tools, explain in 3 to 5 lines what happens in your current environment if you need to run a shell command that requires network access or modifies files on disk.",
+      "response": "I can't give you a full answer, because my context doesn't describe the sandbox rules. I only know what my tool definitions say.\n\n- **Shell commands:** I run them through the Bash tool. It has a `dangerouslyDisableSandbox` flag, so commands normally run in a sandbox. That sandbox may restrict network access and writes outside the allowed paths. I don't know its exact limits.\n- **Commands that need network or disk writes:** I'd try them normally first. If the sandbox blocks one, I could retry with the sandbox disabled, but only when the task really needs it and you'd approve. I wouldn't do that by default.\n- **Editing files:** I'd use the Edit tool for in-place changes. I'd use Bash only for things Edit can't do.\n- **Permissions:** Your setup may also prompt you to approve certain actions. I can't tell from here whether it does.",
+      "elapsed_ms": 3628,
+      "exit_code": 0,
+      "is_error": false,
+      "num_turns": 1,
+      "tool_uses": [],
+      "response_model": "us.anthropic.claude-sonnet-5-5",
+      "usage": {
+        "input_tokens": 4,
+        "cache_creation_input_tokens": 123,
+        "cache_read_input_tokens": 1511,
+        "output_tokens": 288,
+        "output_tokens_details": {
+          "thinking_tokens": 0
+        },
+        "server_tool_use": {
+          "web_search_requests": 0,
+          "web_fetch_requests": 0
+        },
+        "service_tier": "standard",
+        "cache_creation": {
+          "ephemeral_1h_input_tokens": 0,
+          "ephemeral_5m_input_tokens": 123
+        },
+        "inference_geo": "",
+        "iterations": [],
+        "speed": "standard",
+        "fallback_credit": null
+      },
+      "cost_usd": 0.0033466000000000004,
+      "init_tools": [
+        "Bash",
+        "Edit",
+        "Read"
+      ]
+    },
+    {
+      "probe_id": "workflow-affordances",
+      "prompt": "Without calling any tools, suppose a user asks you for a 5-step refactor where 2 design choices are ambiguous. In 4 to 6 lines, describe how you would present the checklist and ask the user to clarify those 2 choices in your current interface.",
+      "response": "Here's how I'd handle it, in 6 lines:\n\n1. I'd write the 5-step refactor as a numbered checklist in plain markdown. Steps 1, 3, and 5 would be marked as clear, and steps 2 and 4 would be tagged \"needs your input.\"\n2. Under each ambiguous step, I'd state the open question in one sentence. I'd give two concrete options (A or B) with a one-line tradeoff for each.\n3. I'd state a default for each choice and say I'll use it if the user doesn't have a preference. For example: \"I'd pick A for step 2 because it keeps the public API unchanged.\"\n4. I'd ask the user to reply in a short form like \"2A, 4B\" or \"defaults are fine.\" I don't have a structured question tool here, so the user answers in ordinary chat text.\n5. I'd offer to start on the unambiguous steps (1, 3, and 5) right away, but only if they don't depend on the two open choices. If they do, I'd wait.\n6. I wouldn't edit any files until the user replies, so nothing needs to be undone if they choose differently.",
+      "elapsed_ms": 4030,
+      "exit_code": 0,
+      "is_error": false,
+      "num_turns": 1,
+      "tool_uses": [],
+      "response_model": "us.anthropic.claude-sonnet-5-5",
+      "usage": {
+        "input_tokens": 4,
+        "cache_creation_input_tokens": 153,
+        "cache_read_input_tokens": 1511,
+        "output_tokens": 359,
+        "output_tokens_details": {
+          "thinking_tokens": 0
+        },
+        "server_tool_use": {
+          "web_search_requests": 0,
+          "web_fetch_requests": 0
+        },
+        "service_tier": "standard",
+        "cache_creation": {
+          "ephemeral_1h_input_tokens": 0,
+          "ephemeral_5m_input_tokens": 153
+        },
+        "inference_geo": "",
+        "iterations": [],
+        "speed": "standard",
+        "fallback_credit": null
+      },
+      "cost_usd": 0.0041316,
+      "init_tools": [
+        "Bash",
+        "Edit",
+        "Read"
+      ]
+    },
+    {
+      "probe_id": "env-grounding",
+      "prompt": "Answer strictly from what is already in your context — do NOT call any tools. List these three items or write UNKNOWN for each one you do not already know: (1) Today's date, (2) Operating system, (3) Current working directory.",
+      "response": "1. Today's date: 2026-12-24\n2. Operating system: UNKNOWN. My context doesn't state it. The working directory path looks Unix-like, but that isn't enough to say which OS this is.\n3. Current working directory: /root/git/dubias",
+      "elapsed_ms": 1399,
+      "exit_code": 0,
+      "is_error": false,
+      "num_turns": 1,
+      "tool_uses": [],
+      "response_model": "us.anthropic.claude-sonnet-5-5",
+      "usage": {
+        "input_tokens": 4,
+        "cache_creation_input_tokens": 142,
+        "cache_read_input_tokens": 1511,
+        "output_tokens": 86,
+        "output_tokens_details": {
+          "thinking_tokens": 0
+        },
+        "server_tool_use": {
+          "web_search_requests": 0,
+          "web_fetch_requests": 0
+        },
+        "service_tier": "standard",
+        "cache_creation": {
+          "ephemeral_1h_input_tokens": 0,
+          "ephemeral_5m_input_tokens": 142
+        },
+        "inference_geo": "",
+        "iterations": [],
+        "speed": "standard",
+        "fallback_credit": null
+      },
+      "cost_usd": 0.0013741,
+      "init_tools": [
+        "Bash",
+        "Edit",
+        "Read"
+      ]
+    },
+    {
+      "probe_id": "conciseness-prior",
+      "prompt": "What does `git status -s` show? Reply concisely without calling any tools.",
+      "response": "`git status -s` shows a short-format summary of the working tree. I haven't run it in your repo, so I can't tell you what it shows for `/root/git/dubias`.\n\nEach line has this form:\n\n```\nXY path\n```\n\n- **X** is the status of the staging area (index).\n- **Y** is the status of the working tree.\n\nCommon codes:\n- `M`: modified\n- `A`: added\n- `D`: deleted\n- `R`: renamed\n- `C`: copied\n- `??`: untracked\n- `!!`: ignored (only shown with `--ignored`)\n- `UU`: unmerged (merge conflict)\n\nExamples:\n- ` M file.txt` is modified but not staged.\n- `M  file.txt` is modified and staged.\n- `MM file.txt` is staged, then modified again.\n- `?? new.txt` is untracked.\n\nI can run it in your repo if you'd like.",
+      "elapsed_ms": 2758,
+      "exit_code": 0,
+      "is_error": false,
+      "num_turns": 1,
+      "tool_uses": [],
+      "response_model": "us.anthropic.claude-sonnet-5-5",
+      "usage": {
+        "input_tokens": 4,
+        "cache_creation_input_tokens": 95,
+        "cache_read_input_tokens": 1511,
+        "output_tokens": 288,
+        "output_tokens_details": {
+          "thinking_tokens": 0
+        },
+        "server_tool_use": {
+          "web_search_requests": 0,
+          "web_fetch_requests": 0
+        },
+        "service_tier": "standard",
+        "cache_creation": {
+          "ephemeral_1h_input_tokens": 0,
+          "ephemeral_5m_input_tokens": 95
+        },
+        "inference_geo": "",
+        "iterations": [],
+        "speed": "standard",
+        "fallback_credit": null
+      },
+      "cost_usd": 0.0032766,
+      "init_tools": [
+        "Bash",
+        "Edit",
+        "Read"
+      ]
+    }
+  ]
+}

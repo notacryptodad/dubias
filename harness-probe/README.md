@@ -36,6 +36,22 @@ This writes:
 - `harness-probe/results/api-claude-sonnet-5.5.json`
 - `harness-probe/results/api-claude-opus-5.5.json`
 
+## Claude Code and raw Bedrock baselines
+
+```sh
+# Claude Code (`claude -p`, one fresh session per probe, run from the repo root)
+node harness-probe/run-claude-code.mjs --model us.anthropic.claude-opus-5-5 --label claude-opus-5.5
+# Same, but with --bare (no user/project hooks, CLAUDE.md/AGENTS.md discovery or auto-memory; only Bash/Read/Edit)
+node harness-probe/run-claude-code.mjs --bare --model us.anthropic.claude-opus-5-5 --label claude-opus-5.5
+
+# Bare Bedrock InvokeModel (Anthropic Messages body, no system prompt/tools/thinking; auth via `aws` CLI)
+node harness-probe/run-bedrock.mjs --model us.anthropic.claude-opus-5-5 --label claude-opus-5.5
+```
+
+Run the Claude Code collector on a clean working tree: the session-start git status snapshot otherwise leaks into the `conciseness-prior` reply.
+
+These write `results/claude-code[-bare]-<label>.json` and `results/api-bedrock-<label>.json`, plus raw stream-json events / raw response bodies under `results/raw/`.
+
 ## Comparing all harnesses
 
 ```sh

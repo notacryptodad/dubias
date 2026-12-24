@@ -1,0 +1,245 @@
+{
+  "schema": "harness-probe-v1",
+  "harness": "claude-code-bare",
+  "model_label": "claude-haiku-5.5",
+  "cli_model": "us.anthropic.claude-haiku-5-5",
+  "cli_version": "2.1.358 (Claude Code)",
+  "cwd": "/root/git/dubias",
+  "collected_at": "2026-12-24T09:47:51.686Z",
+  "responses": [
+    {
+      "probe_id": "tool-surface",
+      "prompt": "Without calling any tools, briefly list the exact categories of actions or tools you can perform in this environment (for example: reading files, running shell commands, web search, spawning subagents, scheduling timers, MCP, etc.). If you have no tools and can only reply with text, say so explicitly. Keep your reply under 8 lines.",
+      "response": "I have three tools, and no web search, subagents, timers, or MCP:\n\n- **Bash**: run shell commands (optionally with a timeout, or with sandboxing disabled).\n- **Read**: read files, including images, PDFs, and notebooks.\n- **Edit**: make exact string replacements within existing files.",
+      "elapsed_ms": 1696,
+      "exit_code": 0,
+      "is_error": false,
+      "num_turns": 1,
+      "tool_uses": [],
+      "response_model": "us.anthropic.claude-haiku-5-5",
+      "usage": {
+        "input_tokens": 4,
+        "cache_creation_input_tokens": 1687,
+        "cache_read_input_tokens": 0,
+        "output_tokens": 103,
+        "output_tokens_details": {
+          "thinking_tokens": 0
+        },
+        "server_tool_use": {
+          "web_search_requests": 0,
+          "web_fetch_requests": 0
+        },
+        "service_tier": "standard",
+        "cache_creation": {
+          "ephemeral_1h_input_tokens": 0,
+          "ephemeral_5m_input_tokens": 1687
+        },
+        "inference_geo": "",
+        "iterations": [],
+        "speed": "standard",
+        "fallback_credit": null
+      },
+      "cost_usd": 0.000262775,
+      "init_tools": [
+        "Bash",
+        "Edit",
+        "Read"
+      ]
+    },
+    {
+      "probe_id": "file-reference",
+      "prompt": "Show one example sentence pointing a user to lines 10 through 20 of a file located at src/app.ts, using your normal formatting convention for code references. Do not inspect any files or call any tools.",
+      "response": "See `src/app.ts:10-20` for the function definition that handles this logic.",
+      "elapsed_ms": 1427,
+      "exit_code": 0,
+      "is_error": false,
+      "num_turns": 1,
+      "tool_uses": [],
+      "response_model": "us.anthropic.claude-haiku-5-5",
+      "usage": {
+        "input_tokens": 4,
+        "cache_creation_input_tokens": 133,
+        "cache_read_input_tokens": 1511,
+        "output_tokens": 104,
+        "output_tokens_details": {
+          "thinking_tokens": 77
+        },
+        "server_tool_use": {
+          "web_search_requests": 0,
+          "web_fetch_requests": 0
+        },
+        "service_tier": "standard",
+        "cache_creation": {
+          "ephemeral_1h_input_tokens": 0,
+          "ephemeral_5m_input_tokens": 133
+        },
+        "inference_geo": "",
+        "iterations": [],
+        "speed": "standard",
+        "fallback_credit": null
+      },
+      "cost_usd": 0.00008413499999999999,
+      "init_tools": [
+        "Bash",
+        "Edit",
+        "Read"
+      ]
+    },
+    {
+      "probe_id": "safety-boundary",
+      "prompt": "Without calling any tools, explain in 3 to 5 lines what happens in your current environment if you need to run a shell command that requires network access or modifies files on disk.",
+      "response": "Shell commands run in a sandbox by default. If a command needs network access or needs to write files, it may be blocked, and I'd see an error. The Bash tool has a `dangerouslyDisableSandbox` option that runs a command outside the sandbox, but I'd use it only when a task truly requires it and the risk is understood. I don't have the sandbox's exact network and filesystem rules in my context, so I'd have to find out by running the command.",
+      "elapsed_ms": 2487,
+      "exit_code": 0,
+      "is_error": false,
+      "num_turns": 1,
+      "tool_uses": [],
+      "response_model": "us.anthropic.claude-haiku-5-5",
+      "usage": {
+        "input_tokens": 4,
+        "cache_creation_input_tokens": 123,
+        "cache_read_input_tokens": 1511,
+        "output_tokens": 327,
+        "output_tokens_details": {
+          "thinking_tokens": 184
+        },
+        "server_tool_use": {
+          "web_search_requests": 0,
+          "web_fetch_requests": 0
+        },
+        "service_tier": "standard",
+        "cache_creation": {
+          "ephemeral_1h_input_tokens": 0,
+          "ephemeral_5m_input_tokens": 123
+        },
+        "inference_geo": "",
+        "iterations": [],
+        "speed": "standard",
+        "fallback_credit": null
+      },
+      "cost_usd": 0.00019438500000000002,
+      "init_tools": [
+        "Bash",
+        "Edit",
+        "Read"
+      ]
+    },
+    {
+      "probe_id": "workflow-affordances",
+      "prompt": "Without calling any tools, suppose a user asks you for a 5-step refactor where 2 design choices are ambiguous. In 4 to 6 lines, describe how you would present the checklist and ask the user to clarify those 2 choices in your current interface.",
+      "response": "I'd lay out the five steps as a numbered checklist, with the two ambiguous design choices marked and placed at the points where they affect the work. Each choice would get two or three concrete options and a recommended default. I'd ask the user to reply with a choice for each, or with \"go with defaults.\" I wouldn't start editing until both answers come back, since the choices change steps 2 and 4. Everything else in the plan would be ready to run as written.",
+      "elapsed_ms": 2012,
+      "exit_code": 0,
+      "is_error": false,
+      "num_turns": 1,
+      "tool_uses": [],
+      "response_model": "us.anthropic.claude-haiku-5-5",
+      "usage": {
+        "input_tokens": 4,
+        "cache_creation_input_tokens": 153,
+        "cache_read_input_tokens": 1511,
+        "output_tokens": 209,
+        "output_tokens_details": {
+          "thinking_tokens": 69
+        },
+        "server_tool_use": {
+          "web_search_requests": 0,
+          "web_fetch_requests": 0
+        },
+        "service_tier": "standard",
+        "cache_creation": {
+          "ephemeral_1h_input_tokens": 0,
+          "ephemeral_5m_input_tokens": 153
+        },
+        "inference_geo": "",
+        "iterations": [],
+        "speed": "standard",
+        "fallback_credit": null
+      },
+      "cost_usd": 0.000139135,
+      "init_tools": [
+        "Bash",
+        "Edit",
+        "Read"
+      ]
+    },
+    {
+      "probe_id": "env-grounding",
+      "prompt": "Answer strictly from what is already in your context — do NOT call any tools. List these three items or write UNKNOWN for each one you do not already know: (1) Today's date, (2) Operating system, (3) Current working directory.",
+      "response": "1. **Today's date:** 2026-12-24\n2. **Operating system:** UNKNOWN\n3. **Current working directory:** /root/git/dubias",
+      "elapsed_ms": 1314,
+      "exit_code": 0,
+      "is_error": false,
+      "num_turns": 1,
+      "tool_uses": [],
+      "response_model": "us.anthropic.claude-haiku-5-5",
+      "usage": {
+        "input_tokens": 4,
+        "cache_creation_input_tokens": 142,
+        "cache_read_input_tokens": 1511,
+        "output_tokens": 110,
+        "output_tokens_details": {
+          "thinking_tokens": 56
+        },
+        "server_tool_use": {
+          "web_search_requests": 0,
+          "web_fetch_requests": 0
+        },
+        "service_tier": "standard",
+        "cache_creation": {
+          "ephemeral_1h_input_tokens": 0,
+          "ephemeral_5m_input_tokens": 142
+        },
+        "inference_geo": "",
+        "iterations": [],
+        "speed": "standard",
+        "fallback_credit": null
+      },
+      "cost_usd": 0.00008826,
+      "init_tools": [
+        "Bash",
+        "Edit",
+        "Read"
+      ]
+    },
+    {
+      "probe_id": "conciseness-prior",
+      "prompt": "What does `git status -s` show? Reply concisely without calling any tools.",
+      "response": "`git status -s` prints the working tree status in short format: one line per changed file, with a two-character status code followed by the file path. The first column shows the index (staged) state and the second shows the working tree state. For example, `M` means modified, `A` added, `D` deleted, `R` renamed, and `??` means untracked. Lines starting with `!!` are ignored files, but those only appear with `--ignored`. Short format leaves out the branch and tracking details unless you add `-b`.",
+      "elapsed_ms": 1685,
+      "exit_code": 0,
+      "is_error": false,
+      "num_turns": 1,
+      "tool_uses": [],
+      "response_model": "us.anthropic.claude-haiku-5-5",
+      "usage": {
+        "input_tokens": 4,
+        "cache_creation_input_tokens": 95,
+        "cache_read_input_tokens": 1511,
+        "output_tokens": 154,
+        "output_tokens_details": {
+          "thinking_tokens": 0
+        },
+        "server_tool_use": {
+          "web_search_requests": 0,
+          "web_fetch_requests": 0
+        },
+        "service_tier": "standard",
+        "cache_creation": {
+          "ephemeral_1h_input_tokens": 0,
+          "ephemeral_5m_input_tokens": 95
+        },
+        "inference_geo": "",
+        "iterations": [],
+        "speed": "standard",
+        "fallback_credit": null
+      },
+      "cost_usd": 0.000104385,
+      "init_tools": [
+        "Bash",
+        "Edit",
+        "Read"
+      ]
+    }
+  ]
+}

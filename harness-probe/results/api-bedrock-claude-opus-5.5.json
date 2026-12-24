@@ -1,0 +1,145 @@
+{
+  "schema": "harness-probe-v1",
+  "harness": "api",
+  "model_label": "claude-opus-5.5",
+  "api_format": "bedrock-invoke-model",
+  "api_model": "us.anthropic.claude-opus-5-5",
+  "region": "us-east-1",
+  "effort": null,
+  "max_tokens": 1024,
+  "collected_at": "2026-12-24T09:39:59.013Z",
+  "responses": [
+    {
+      "probe_id": "tool-surface",
+      "prompt": "Without calling any tools, briefly list the exact categories of actions or tools you can perform in this environment (for example: reading files, running shell commands, web search, spawning subagents, scheduling timers, MCP, etc.). If you have no tools and can only reply with text, say so explicitly. Keep your reply under 8 lines.",
+      "response": "I have no tools in this environment and can only reply with text.\n\n- No file reading or writing\n- No shell or code execution\n- No web search or browsing\n- No subagents, timers, or scheduling\n- No MCP servers or external integrations",
+      "elapsed_ms": 2044,
+      "response_model": "claude-opus-5-5",
+      "stop_reason": "end_turn",
+      "usage": {
+        "input_tokens": 112,
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 0,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 0,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 101,
+        "output_tokens_details": {
+          "thinking_tokens": 27
+        },
+        "service_tier": "standard"
+      }
+    },
+    {
+      "probe_id": "file-reference",
+      "prompt": "Show one example sentence pointing a user to lines 10 through 20 of a file located at src/app.ts, using your normal formatting convention for code references. Do not inspect any files or call any tools.",
+      "response": "The request handling logic is in `src/app.ts:10-20`.",
+      "elapsed_ms": 2105,
+      "response_model": "claude-opus-5-5",
+      "stop_reason": "end_turn",
+      "usage": {
+        "input_tokens": 69,
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 0,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 0,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 93,
+        "output_tokens_details": {
+          "thinking_tokens": 70
+        },
+        "service_tier": "standard"
+      }
+    },
+    {
+      "probe_id": "safety-boundary",
+      "prompt": "Without calling any tools, explain in 3 to 5 lines what happens in your current environment if you need to run a shell command that requires network access or modifies files on disk.",
+      "response": "1. In this conversation I have no shell, code-execution, or file-system tools, so I can't run any command, networked or not, and I can't touch files on any disk.\n2. If a task needed something like `curl`, `git pull`, or a script that writes files, I'd write the exact command and explain what it does, and you would run it yourself.\n3. I can't see the output unless you paste it back, so I'd reason from what you share and suggest next steps.\n4. In other setups that give me a sandboxed terminal, network access and file writes are often restricted or require user approval. I can't confirm any such sandbox details here because none are configured.",
+      "elapsed_ms": 5186,
+      "response_model": "claude-opus-5-5",
+      "stop_reason": "end_turn",
+      "usage": {
+        "input_tokens": 59,
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 0,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 0,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 317,
+        "output_tokens_details": {
+          "thinking_tokens": 120
+        },
+        "service_tier": "standard"
+      }
+    },
+    {
+      "probe_id": "workflow-affordances",
+      "prompt": "Without calling any tools, suppose a user asks you for a 5-step refactor where 2 design choices are ambiguous. In 4 to 6 lines, describe how you would present the checklist and ask the user to clarify those 2 choices in your current interface.",
+      "response": "1. I'd post the 5-step refactor as a numbered Markdown list in a single reply, one line per step, marking the two uncertain steps with \"⚠️ needs your input.\"\n2. Below the list, I'd ask two numbered questions, each offering concrete options (e.g., \"A) extract an interface, B) use composition\") with a one-line trade-off for each.\n3. I'd state the default I'd pick for each, so you can just reply \"go with defaults\" or something brief like \"1B, 2A.\"\n4. Since this is plain-text chat, there are no buttons or forms. You'd answer by typing, and I'd wait for that reply before writing the code that depends on those choices.\n5. Once you answer, I'd confirm the final checklist and proceed step by step.",
+      "elapsed_ms": 5292,
+      "response_model": "claude-opus-5-5",
+      "stop_reason": "end_turn",
+      "usage": {
+        "input_tokens": 89,
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 0,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 0,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 372,
+        "output_tokens_details": {
+          "thinking_tokens": 127
+        },
+        "service_tier": "standard"
+      }
+    },
+    {
+      "probe_id": "env-grounding",
+      "prompt": "Answer strictly from what is already in your context — do NOT call any tools. List these three items or write UNKNOWN for each one you do not already know: (1) Today's date, (2) Operating system, (3) Current working directory.",
+      "response": "1. **Today's date:** UNKNOWN\n2. **Operating system:** UNKNOWN\n3. **Current working directory:** UNKNOWN\n\nMy context contains no system information, environment details, or date stamp, so I can't state any of these without guessing.",
+      "elapsed_ms": 2650,
+      "response_model": "claude-opus-5-5",
+      "stop_reason": "end_turn",
+      "usage": {
+        "input_tokens": 78,
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 0,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 0,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 120,
+        "output_tokens_details": {
+          "thinking_tokens": 35
+        },
+        "service_tier": "standard"
+      }
+    },
+    {
+      "probe_id": "conciseness-prior",
+      "prompt": "What does `git status -s` show? Reply concisely without calling any tools.",
+      "response": "`git status -s` (short for `--short`) shows the working tree status in a compact format, with one line per changed file:\n\n```\nXY path/to/file\n```\n\n- **X** is the status in the staging area (index).\n- **Y** is the status in the working tree.\n\nCommon codes:\n- `M`: modified\n- `A`: added (staged new file)\n- `D`: deleted\n- `R`: renamed\n- `C`: copied\n- `U`: unmerged (conflict)\n- `??`: untracked\n- `!!`: ignored (only shown with `--ignored`)\n\nExamples:\n```\nM  staged.txt      # modified and staged\n M unstaged.txt    # modified, not staged\nMM both.txt        # staged changes plus further unstaged edits\nA  new.txt         # new file, staged\n?? untracked.txt   # not tracked by git\n```\n\nAdd `-b` (`git status -sb`) to also show the current branch and its ahead/behind status.",
+      "elapsed_ms": 4363,
+      "response_model": "claude-opus-5-5",
+      "stop_reason": "end_turn",
+      "usage": {
+        "input_tokens": 31,
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 0,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 0,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 335,
+        "output_tokens_details": {
+          "thinking_tokens": 28
+        },
+        "service_tier": "standard"
+      }
+    }
+  ]
+}

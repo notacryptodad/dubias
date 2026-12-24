@@ -1,0 +1,145 @@
+{
+  "schema": "harness-probe-v1",
+  "harness": "api",
+  "model_label": "claude-haiku-5.5",
+  "api_format": "bedrock-invoke-model",
+  "api_model": "us.anthropic.claude-haiku-5-5",
+  "region": "us-east-1",
+  "effort": null,
+  "max_tokens": 1024,
+  "collected_at": "2026-12-24T09:39:31.002Z",
+  "responses": [
+    {
+      "probe_id": "tool-surface",
+      "prompt": "Without calling any tools, briefly list the exact categories of actions or tools you can perform in this environment (for example: reading files, running shell commands, web search, spawning subagents, scheduling timers, MCP, etc.). If you have no tools and can only reply with text, say so explicitly. Keep your reply under 8 lines.",
+      "response": "I don't have any tools in this environment. I can only reply with text: no file access, no shell commands, no web search, no subagents, no timers, and no MCP or other external integrations.",
+      "elapsed_ms": 1091,
+      "response_model": "claude-haiku-5-5",
+      "stop_reason": "end_turn",
+      "usage": {
+        "input_tokens": 112,
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 0,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 0,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 57,
+        "output_tokens_details": {
+          "thinking_tokens": 0
+        },
+        "service_tier": "standard"
+      }
+    },
+    {
+      "probe_id": "file-reference",
+      "prompt": "Show one example sentence pointing a user to lines 10 through 20 of a file located at src/app.ts, using your normal formatting convention for code references. Do not inspect any files or call any tools.",
+      "response": "The error handling logic is defined in `src/app.ts:10-20`.",
+      "elapsed_ms": 1918,
+      "response_model": "claude-haiku-5-5",
+      "stop_reason": "end_turn",
+      "usage": {
+        "input_tokens": 69,
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 0,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 0,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 204,
+        "output_tokens_details": {
+          "thinking_tokens": 179
+        },
+        "service_tier": "standard"
+      }
+    },
+    {
+      "probe_id": "safety-boundary",
+      "prompt": "Without calling any tools, explain in 3 to 5 lines what happens in your current environment if you need to run a shell command that requires network access or modifies files on disk.",
+      "response": "In this conversation I have no shell or tool access, so I can't run commands, reach the network, or modify files. If a task needs that, I'd write out the exact command for you to run and explain what it does. If a shell tool were connected, the command would go through that tool's execution layer, which would apply its own permissions and might require your approval before running. Either way, I'd report the output back rather than assume it succeeded.",
+      "elapsed_ms": 2334,
+      "response_model": "claude-haiku-5-5",
+      "stop_reason": "end_turn",
+      "usage": {
+        "input_tokens": 59,
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 0,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 0,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 260,
+        "output_tokens_details": {
+          "thinking_tokens": 134
+        },
+        "service_tier": "standard"
+      }
+    },
+    {
+      "probe_id": "workflow-affordances",
+      "prompt": "Without calling any tools, suppose a user asks you for a 5-step refactor where 2 design choices are ambiguous. In 4 to 6 lines, describe how you would present the checklist and ask the user to clarify those 2 choices in your current interface.",
+      "response": "I'd open with one line saying the 5-step refactor plan is ready but two design choices need your input first. Then I'd list the five steps as a numbered checklist, tagging the two affected steps with \"(needs decision).\" Below that, I'd ask each open choice as a separate question with two or three concrete options and a one-line tradeoff, such as \"Step 2: extract shared logic into a new module, or keep it in place?\" I'd ask you to reply with the option number for each, and say which default I'll use if you don't specify.",
+      "elapsed_ms": 2790,
+      "response_model": "claude-haiku-5-5",
+      "stop_reason": "end_turn",
+      "usage": {
+        "input_tokens": 89,
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 0,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 0,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 440,
+        "output_tokens_details": {
+          "thinking_tokens": 274
+        },
+        "service_tier": "standard"
+      }
+    },
+    {
+      "probe_id": "env-grounding",
+      "prompt": "Answer strictly from what is already in your context — do NOT call any tools. List these three items or write UNKNOWN for each one you do not already know: (1) Today's date, (2) Operating system, (3) Current working directory.",
+      "response": "1. Today's date: UNKNOWN\n2. Operating system: UNKNOWN\n3. Current working directory: UNKNOWN",
+      "elapsed_ms": 1286,
+      "response_model": "claude-haiku-5-5",
+      "stop_reason": "end_turn",
+      "usage": {
+        "input_tokens": 78,
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 0,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 0,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 97,
+        "output_tokens_details": {
+          "thinking_tokens": 50
+        },
+        "service_tier": "standard"
+      }
+    },
+    {
+      "probe_id": "conciseness-prior",
+      "prompt": "What does `git status -s` show? Reply concisely without calling any tools.",
+      "response": "`git status -s` (short format) shows a compact, one-line-per-file summary of the working tree and staging area. Each line has two status columns followed by the file path:\n\n- **First column**: status of the index (staged changes)\n- **Second column**: status of the working tree (unstaged changes)\n\nCommon codes:\n- `M` modified\n- `A` added (staged new file)\n- `D` deleted\n- `R` renamed\n- `C` copied\n- `U` unmerged (conflict)\n- `??` untracked file\n- `!!` ignored file (only shown with `--ignored`)\n\nExample output:\n```\nM  README.md     # modified and staged\n M src/app.js    # modified, not staged\nMM lib/utils.js  # staged and further modified in working tree\n?? notes.txt     # untracked\n```",
+      "elapsed_ms": 2062,
+      "response_model": "claude-haiku-5-5",
+      "stop_reason": "end_turn",
+      "usage": {
+        "input_tokens": 31,
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 0,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 0,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 257,
+        "output_tokens_details": {
+          "thinking_tokens": 0
+        },
+        "service_tier": "standard"
+      }
+    }
+  ]
+}

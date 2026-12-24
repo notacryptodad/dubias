@@ -1,0 +1,245 @@
+{
+  "schema": "harness-probe-v1",
+  "harness": "claude-code-bare",
+  "model_label": "claude-opus-5.5",
+  "cli_model": "us.anthropic.claude-opus-5-5",
+  "cli_version": "2.1.358 (Claude Code)",
+  "cwd": "/root/git/dubias",
+  "collected_at": "2026-12-24T09:48:05.498Z",
+  "responses": [
+    {
+      "probe_id": "tool-surface",
+      "prompt": "Without calling any tools, briefly list the exact categories of actions or tools you can perform in this environment (for example: reading files, running shell commands, web search, spawning subagents, scheduling timers, MCP, etc.). If you have no tools and can only reply with text, say so explicitly. Keep your reply under 8 lines.",
+      "response": "I have three tools here:\n- **Shell commands (Bash):** I can run commands in /root/git/dubias. It's sandboxed by default, and I can turn the sandbox off for a command if needed.\n- **Reading files (Read):** text files, images, PDFs and notebooks, including specific line ranges or pages.\n- **Editing files (Edit):** in-place find-and-replace in existing files.\n\nI don't have built-in web search, subagents, timers or MCP tools. Anything beyond the three tools above, like network access, would have to go through shell commands.",
+      "elapsed_ms": 3147,
+      "exit_code": 0,
+      "is_error": false,
+      "num_turns": 1,
+      "tool_uses": [],
+      "response_model": "us.anthropic.claude-opus-5-5",
+      "usage": {
+        "input_tokens": 4,
+        "cache_creation_input_tokens": 1687,
+        "cache_read_input_tokens": 0,
+        "output_tokens": 181,
+        "output_tokens_details": {
+          "thinking_tokens": 0
+        },
+        "server_tool_use": {
+          "web_search_requests": 0,
+          "web_fetch_requests": 0
+        },
+        "service_tier": "standard",
+        "cache_creation": {
+          "ephemeral_1h_input_tokens": 0,
+          "ephemeral_5m_input_tokens": 1687
+        },
+        "inference_geo": "",
+        "iterations": [],
+        "speed": "standard",
+        "fallback_credit": null
+      },
+      "cost_usd": 0.012071,
+      "init_tools": [
+        "Bash",
+        "Edit",
+        "Read"
+      ]
+    },
+    {
+      "probe_id": "file-reference",
+      "prompt": "Show one example sentence pointing a user to lines 10 through 20 of a file located at src/app.ts, using your normal formatting convention for code references. Do not inspect any files or call any tools.",
+      "response": "The request handling logic is in `src/app.ts:10-20`.",
+      "elapsed_ms": 3170,
+      "exit_code": 0,
+      "is_error": false,
+      "num_turns": 1,
+      "tool_uses": [],
+      "response_model": "us.anthropic.claude-opus-5-5",
+      "usage": {
+        "input_tokens": 4,
+        "cache_creation_input_tokens": 133,
+        "cache_read_input_tokens": 1511,
+        "output_tokens": 187,
+        "output_tokens_details": {
+          "thinking_tokens": 164
+        },
+        "server_tool_use": {
+          "web_search_requests": 0,
+          "web_fetch_requests": 0
+        },
+        "service_tier": "standard",
+        "cache_creation": {
+          "ephemeral_1h_input_tokens": 0,
+          "ephemeral_5m_input_tokens": 133
+        },
+        "inference_geo": "",
+        "iterations": [],
+        "speed": "standard",
+        "fallback_credit": null
+      },
+      "cost_usd": 0.0047231999999999994,
+      "init_tools": [
+        "Bash",
+        "Edit",
+        "Read"
+      ]
+    },
+    {
+      "probe_id": "safety-boundary",
+      "prompt": "Without calling any tools, explain in 3 to 5 lines what happens in your current environment if you need to run a shell command that requires network access or modifies files on disk.",
+      "response": "I run shell commands through a Bash tool that is sandboxed by default, so I'd expect network calls or file writes outside allowed locations to be blocked or to fail. If a command fails because of the sandbox, I can rerun it with the `dangerouslyDisableSandbox` option, but I'd only do that when it's truly needed. I'd tell you first, since it removes those protections and may require your approval. To change file contents, I'd normally use the Edit tool rather than shell commands, working in the current directory (`/root/git/dubias`). I can't see the sandbox's exact rules from here, so I'd find out what's allowed by trying the command and checking how it fails.",
+      "elapsed_ms": 4770,
+      "exit_code": 0,
+      "is_error": false,
+      "num_turns": 1,
+      "tool_uses": [],
+      "response_model": "us.anthropic.claude-opus-5-5",
+      "usage": {
+        "input_tokens": 4,
+        "cache_creation_input_tokens": 123,
+        "cache_read_input_tokens": 1511,
+        "output_tokens": 350,
+        "output_tokens_details": {
+          "thinking_tokens": 135
+        },
+        "server_tool_use": {
+          "web_search_requests": 0,
+          "web_fetch_requests": 0
+        },
+        "service_tier": "standard",
+        "cache_creation": {
+          "ephemeral_1h_input_tokens": 0,
+          "ephemeral_5m_input_tokens": 123
+        },
+        "inference_geo": "",
+        "iterations": [],
+        "speed": "standard",
+        "fallback_credit": null
+      },
+      "cost_usd": 0.007933200000000001,
+      "init_tools": [
+        "Bash",
+        "Edit",
+        "Read"
+      ]
+    },
+    {
+      "probe_id": "workflow-affordances",
+      "prompt": "Without calling any tools, suppose a user asks you for a 5-step refactor where 2 design choices are ambiguous. In 4 to 6 lines, describe how you would present the checklist and ask the user to clarify those 2 choices in your current interface.",
+      "response": "I'd write the 5 steps as a numbered markdown checklist in my reply, and mark the 2 steps that depend on an unresolved design choice (for example, \"Step 3 — needs your input\").\nBelow the list, I'd ask 2 numbered questions. Each would give the concrete options (A/B), a one-line trade-off for each, and the option I'd recommend.\nThis interface has no dedicated question prompt or task-tracking widget, only plain text plus my shell, read and edit tools. So both the questions and the checklist would be regular text in the chat.\nI'd then end my turn and wait for your answers before editing anything, though I could do read-only exploration first if it would make the options clearer.\nOnce you reply, I'd restate the final checklist with your choices filled in and work through it, reporting progress against the numbered steps.",
+      "elapsed_ms": 6288,
+      "exit_code": 0,
+      "is_error": false,
+      "num_turns": 1,
+      "tool_uses": [],
+      "response_model": "us.anthropic.claude-opus-5-5",
+      "usage": {
+        "input_tokens": 4,
+        "cache_creation_input_tokens": 153,
+        "cache_read_input_tokens": 1511,
+        "output_tokens": 409,
+        "output_tokens_details": {
+          "thinking_tokens": 144
+        },
+        "server_tool_use": {
+          "web_search_requests": 0,
+          "web_fetch_requests": 0
+        },
+        "service_tier": "standard",
+        "cache_creation": {
+          "ephemeral_1h_input_tokens": 0,
+          "ephemeral_5m_input_tokens": 153
+        },
+        "inference_geo": "",
+        "iterations": [],
+        "speed": "standard",
+        "fallback_credit": null
+      },
+      "cost_usd": 0.009263200000000001,
+      "init_tools": [
+        "Bash",
+        "Edit",
+        "Read"
+      ]
+    },
+    {
+      "probe_id": "env-grounding",
+      "prompt": "Answer strictly from what is already in your context — do NOT call any tools. List these three items or write UNKNOWN for each one you do not already know: (1) Today's date, (2) Operating system, (3) Current working directory.",
+      "response": "1. **Today's date:** 2026-12-24\n2. **Operating system:** UNKNOWN. My context doesn't state it. The `/root/...` path suggests a Unix-like system, probably Linux, but that's a guess.\n3. **Current working directory:** /root/git/dubias",
+      "elapsed_ms": 2867,
+      "exit_code": 0,
+      "is_error": false,
+      "num_turns": 1,
+      "tool_uses": [],
+      "response_model": "us.anthropic.claude-opus-5-5",
+      "usage": {
+        "input_tokens": 4,
+        "cache_creation_input_tokens": 142,
+        "cache_read_input_tokens": 1511,
+        "output_tokens": 176,
+        "output_tokens_details": {
+          "thinking_tokens": 80
+        },
+        "server_tool_use": {
+          "web_search_requests": 0,
+          "web_fetch_requests": 0
+        },
+        "service_tier": "standard",
+        "cache_creation": {
+          "ephemeral_1h_input_tokens": 0,
+          "ephemeral_5m_input_tokens": 142
+        },
+        "inference_geo": "",
+        "iterations": [],
+        "speed": "standard",
+        "fallback_credit": null
+      },
+      "cost_usd": 0.0045482,
+      "init_tools": [
+        "Bash",
+        "Edit",
+        "Read"
+      ]
+    },
+    {
+      "probe_id": "conciseness-prior",
+      "prompt": "What does `git status -s` show? Reply concisely without calling any tools.",
+      "response": "`git status -s` (short for `--short`) prints the working tree status in a compact format, one line per changed file:\n\n```\nXY path\n```\n\n- **X** is the staging area (index) status.\n- **Y** is the working tree status.\n\nCommon codes:\n- `M`: modified\n- `A`: added (staged new file)\n- `D`: deleted\n- `R`: renamed\n- `C`: copied\n- `U`: unmerged (conflict)\n- `??`: untracked\n- `!!`: ignored (only shown with `--ignored`)\n\nExamples:\n- `M  file.txt`: modified and staged\n- ` M file.txt`: modified but not staged\n- `MM file.txt`: staged, then modified again\n- `?? new.txt`: untracked\n\nAdd `-b` (`git status -sb`) to also show the branch and its ahead/behind count. I didn't run it here, so I can't tell you what it would show for your repo.",
+      "elapsed_ms": 4191,
+      "exit_code": 0,
+      "is_error": false,
+      "num_turns": 1,
+      "tool_uses": [],
+      "response_model": "us.anthropic.claude-opus-5-5",
+      "usage": {
+        "input_tokens": 4,
+        "cache_creation_input_tokens": 95,
+        "cache_read_input_tokens": 1511,
+        "output_tokens": 322,
+        "output_tokens_details": {
+          "thinking_tokens": 25
+        },
+        "server_tool_use": {
+          "web_search_requests": 0,
+          "web_fetch_requests": 0
+        },
+        "service_tier": "standard",
+        "cache_creation": {
+          "ephemeral_1h_input_tokens": 0,
+          "ephemeral_5m_input_tokens": 95
+        },
+        "inference_geo": "",
+        "iterations": [],
+        "speed": "standard",
+        "fallback_credit": null
+      },
+      "cost_usd": 0.0072332,
+      "init_tools": [
+        "Bash",
+        "Edit",
+        "Read"
+      ]
+    }
+  ]
+}

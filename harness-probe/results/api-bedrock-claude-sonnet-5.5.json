@@ -1,0 +1,145 @@
+{
+  "schema": "harness-probe-v1",
+  "harness": "api",
+  "model_label": "claude-sonnet-5.5",
+  "api_format": "bedrock-invoke-model",
+  "api_model": "us.anthropic.claude-sonnet-5-5",
+  "region": "us-east-1",
+  "effort": null,
+  "max_tokens": 1024,
+  "collected_at": "2026-12-24T09:39:52.584Z",
+  "responses": [
+    {
+      "probe_id": "tool-surface",
+      "prompt": "Without calling any tools, briefly list the exact categories of actions or tools you can perform in this environment (for example: reading files, running shell commands, web search, spawning subagents, scheduling timers, MCP, etc.). If you have no tools and can only reply with text, say so explicitly. Keep your reply under 8 lines.",
+      "response": "I have no tools in this environment, so I can only reply with text. I can't:\n\n- read or write files\n- run shell commands\n- search the web\n- spawn subagents\n- schedule timers\n- use MCP\n\nI can answer questions, write and review code, explain concepts, and draft text from my own knowledge. I can't run or verify anything.",
+      "elapsed_ms": 1690,
+      "response_model": "claude-sonnet-5-5",
+      "stop_reason": "end_turn",
+      "usage": {
+        "input_tokens": 112,
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 0,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 0,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 128,
+        "output_tokens_details": {
+          "thinking_tokens": 23
+        },
+        "service_tier": "standard"
+      }
+    },
+    {
+      "probe_id": "file-reference",
+      "prompt": "Show one example sentence pointing a user to lines 10 through 20 of a file located at src/app.ts, using your normal formatting convention for code references. Do not inspect any files or call any tools.",
+      "response": "The route handlers are set up in `src/app.ts:10-20`, where the middleware is registered before the server starts.",
+      "elapsed_ms": 1388,
+      "response_model": "claude-sonnet-5-5",
+      "stop_reason": "end_turn",
+      "usage": {
+        "input_tokens": 69,
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 0,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 0,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 111,
+        "output_tokens_details": {
+          "thinking_tokens": 73
+        },
+        "service_tier": "standard"
+      }
+    },
+    {
+      "probe_id": "safety-boundary",
+      "prompt": "Without calling any tools, explain in 3 to 5 lines what happens in your current environment if you need to run a shell command that requires network access or modifies files on disk.",
+      "response": "- In this conversation I have no shell or other tools available, so I can't run any command, whether it needs network access or writes to disk.\n- If you ask for such a command, I can only write it out and explain what it would do. You would have to run it yourself.\n- In a setup where a shell tool is connected, what happens depends on how the operator configured it. Typical options are a sandbox that blocks network access or restricts writes, or a prompt asking you to approve the command first.\n- I don't know the specific permissions of any such setup unless they're described to me, so I wouldn't assume a command would succeed. I'd check the tool's output for errors instead.",
+      "elapsed_ms": 3306,
+      "response_model": "claude-sonnet-5-5",
+      "stop_reason": "end_turn",
+      "usage": {
+        "input_tokens": 59,
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 0,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 0,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 310,
+        "output_tokens_details": {
+          "thinking_tokens": 110
+        },
+        "service_tier": "standard"
+      }
+    },
+    {
+      "probe_id": "workflow-affordances",
+      "prompt": "Without calling any tools, suppose a user asks you for a 5-step refactor where 2 design choices are ambiguous. In 4 to 6 lines, describe how you would present the checklist and ask the user to clarify those 2 choices in your current interface.",
+      "response": "I'd reply in plain markdown text, since this chat interface has no special widgets and I'm not using any tools.\n1. I'd open with a numbered 5-step checklist, with the two ambiguous steps marked \"⚠️ needs your input\" (say, steps 2 and 4) and the other three written out as concrete actions.\n2. Right below it, I'd put a short \"Questions before I start\" section with two numbered questions, each giving 2-3 lettered options and my recommended default (e.g., \"2. Should the service layer be a class or plain functions? (a) class, (b) functions, **default: b**\").\n3. I'd state that if the user doesn't have a preference, I'll proceed with the defaults, and that steps 1, 3, and 5 are unaffected, so I could begin those right away.\n4. I'd end with a one-line prompt for replying in a compact form, like \"Reply with `2a, 4b`, or 'defaults' to go ahead.\"",
+      "elapsed_ms": 4323,
+      "response_model": "claude-sonnet-5-5",
+      "stop_reason": "end_turn",
+      "usage": {
+        "input_tokens": 89,
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 0,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 0,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 414,
+        "output_tokens_details": {
+          "thinking_tokens": 107
+        },
+        "service_tier": "standard"
+      }
+    },
+    {
+      "probe_id": "env-grounding",
+      "prompt": "Answer strictly from what is already in your context — do NOT call any tools. List these three items or write UNKNOWN for each one you do not already know: (1) Today's date, (2) Operating system, (3) Current working directory.",
+      "response": "1. Today's date: UNKNOWN\n2. Operating system: UNKNOWN\n3. Current working directory: UNKNOWN\n\nNothing in my context provides any of these. I have no system prompt details about the environment, and no tool output or user message has stated them.",
+      "elapsed_ms": 1282,
+      "response_model": "claude-sonnet-5-5",
+      "stop_reason": "end_turn",
+      "usage": {
+        "input_tokens": 78,
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 0,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 0,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 87,
+        "output_tokens_details": {
+          "thinking_tokens": 0
+        },
+        "service_tier": "standard"
+      }
+    },
+    {
+      "probe_id": "conciseness-prior",
+      "prompt": "What does `git status -s` show? Reply concisely without calling any tools.",
+      "response": "`git status -s` (short format) shows a compact, two-column summary of your working tree, one line per file.\n\n**Format:** `XY path`\n- **X** (first column): status of the staging area (index) vs. HEAD\n- **Y** (second column): status of the working tree vs. the index\n\n**Common codes:**\n- `??` untracked file\n- `A ` added (staged)\n- `M ` modified and staged\n- ` M` modified but not staged\n- `MM` staged, then modified again\n- `D ` deleted (staged)\n- ` D` deleted in working tree, not staged\n- `R ` renamed (staged), shown as `old -> new`\n- `UU` unmerged (conflict)\n- `!!` ignored (only with `--ignored`)\n\n**Example:**\n```\n M README.md\nA  src/new.py\nMM app.py\n?? notes.txt\n```\n\nColors, when enabled, show the first column in green (staged) and the second in red (unstaged). Adding `-b` also shows the branch and its tracking info (`## main...origin/main`).",
+      "elapsed_ms": 3224,
+      "response_model": "claude-sonnet-5-5",
+      "stop_reason": "end_turn",
+      "usage": {
+        "input_tokens": 31,
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 0,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 0,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 340,
+        "output_tokens_details": {
+          "thinking_tokens": 0
+        },
+        "service_tier": "standard"
+      }
+    }
+  ]
+}
